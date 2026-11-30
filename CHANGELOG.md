@@ -36,8 +36,9 @@
     failures apart without parsing the message: the qf1 class (`malformed`,
     `unsupported_version`, `invalid_keyset_name`, `keyset_missing`,
     `keyset_invalid`, `key_not_held`, `invalid_ephemeral_key`,
-    `decrypt_failed`), `decrypt_with_unsupported` for a `decryptWith` value,
-    or `None`. Any `decryptWith` other than absent, `null` or `""` fails.
+    `decrypt_failed`), `unsupported_runtime` when the runtime's OpenSSL
+    refuses X25519, `decrypt_with_unsupported` for a `decryptWith` value, or
+    `None`. Any `decryptWith` other than absent, `null` or `""` fails.
   - An invalid keyset name in a value is never quoted in an error (only its
     length is given); a valid one is truncated to 64 characters.
   - A value that carries `decryptWith` fails even inside `secrets/` (it is

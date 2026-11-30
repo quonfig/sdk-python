@@ -55,8 +55,10 @@ class QuonfigDecryptionError(QuonfigError):
     ``code`` says why without parsing the message: a qf1 error class
     (``malformed``, ``unsupported_version``, ``invalid_keyset_name``,
     ``keyset_missing``, ``keyset_invalid``, ``key_not_held``,
-    ``invalid_ephemeral_key``, ``decrypt_failed``) or ``decrypt_with_unsupported``
-    for a value still in the old ``decryptWith`` format. ``None`` when not set.
+    ``invalid_ephemeral_key``, ``decrypt_failed``), ``unsupported_runtime``
+    when this runtime's OpenSSL refuses X25519 (for example under FIPS), or
+    ``decrypt_with_unsupported`` for a value still in the old ``decryptWith``
+    format. ``None`` when not set.
     """
 
     def __init__(self, *args: object, code: Optional[str] = None) -> None:
