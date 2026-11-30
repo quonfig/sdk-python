@@ -558,6 +558,15 @@ def test_no_leak_runtime_sealed_failures(
         assert info.value.code == "decrypt_failed"  # type: ignore[attr-defined]
         forbidden = [key.entry, key.entry[len("qf1-priv-") :], ct.rpartition(":")[2]]
         forbidden.append("leaky")
+        # Every secret the failing read derives, in hex and base64.
+        from .test_qf1_hardening import _encodings
+
+        payload = ct.rpartition(":")[2]
+        e = base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4))[:32]
+        shared = qf1.x25519(key.priv, e)
+        d = qf1.derive(shared, e, key.pub)
+        for secret in (shared, d.salt, d.prk, d.okm, d.key, d.nonce, key.priv):
+            forbidden += _encodings(secret)
         _assert_no_leak(info.value, forbidden)
         for t in (details.error_message or "", caplog.text):
             for f in forbidden:

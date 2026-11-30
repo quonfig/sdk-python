@@ -31,7 +31,7 @@ import os
 import re
 import threading
 from dataclasses import dataclass, field
-from typing import Dict, Mapping, Optional, Tuple
+from typing import Any, Dict, Mapping, Optional, Tuple
 
 from cryptography.exceptions import InvalidTag, UnsupportedAlgorithm
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
@@ -66,6 +66,11 @@ class Qf1Error(QuonfigDecryptionError):
     def __init__(self, code: str, detail: str) -> None:
         super().__init__(f"qf1 {code}: {detail}", code=code)
         self.detail = detail
+
+    def __reduce__(self) -> Tuple[Any, ...]:
+        # Rebuild from (code, detail), so pickle, copy and deepcopy work
+        # (multiprocessing, ProcessPoolExecutor, Celery with pickle).
+        return (type(self), (self.code, self.detail), self.__dict__)
 
 
 # --------------------------------------------------------------------------
@@ -245,8 +250,10 @@ def parse_keyset_env(keyset: str, value: Optional[str]) -> Dict[str, HeldKey]:
 # Decision 33 allows caching a parsed keyset for the life of the process. The
 # cache is keyed on the env var's VALUE as well as its name, so a read made
 # while the variable was unset (or held something else) never decides a later
-# read; failures are not cached at all. One entry per keyset name.
-_keyset_cache: Dict[str, Tuple[str, Dict[str, HeldKey]]] = {}
+# read; failures are not cached at all. One entry per keyset name. The value
+# is held only as a SHA-256 digest: the env text (the private entries) is
+# never kept here.
+_keyset_cache: Dict[str, Tuple[bytes, Dict[str, HeldKey]]] = {}
 _keyset_cache_lock = threading.Lock()
 KEYSET_CACHE_MAX = 64
 
@@ -256,11 +263,16 @@ def _clear_keyset_cache() -> None:
         _keyset_cache.clear()
 
 
+def _value_digest(value: str) -> bytes:
+    return hashlib.sha256(value.encode("utf-8", "surrogatepass")).digest()
+
+
 def _held_keys(keyset: str, env: Mapping[str, str]) -> Dict[str, HeldKey]:
     value = env.get(keyset)
+    digest = None if value is None else _value_digest(value)
     with _keyset_cache_lock:
         cached = _keyset_cache.get(keyset)
-        if cached is not None and cached[0] != value:
+        if cached is not None and cached[0] != digest:
             # Unset, emptied or changed since it was cached: drop it, so a
             # name whose variable is now unset is never held in the cache.
             del _keyset_cache[keyset]
@@ -276,7 +288,7 @@ def _held_keys(keyset: str, env: Mapping[str, str]) -> Dict[str, HeldKey]:
         _keyset_cache.pop(keyset, None)
         while len(_keyset_cache) >= KEYSET_CACHE_MAX:
             _keyset_cache.pop(next(iter(_keyset_cache)))
-        _keyset_cache[keyset] = (value, held)
+        _keyset_cache[keyset] = (_value_digest(value), held)
     return held
 
 

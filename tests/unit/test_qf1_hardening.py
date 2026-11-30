@@ -228,7 +228,8 @@ def _fake_private_cls(exc: BaseException) -> Any:
 
 def test_x25519_value_error_maps_to_all_zero(monkeypatch: pytest.MonkeyPatch) -> None:
     held = qf1.parse_keyset_env(SHORT["keyset"], V["positiveEnv"][SHORT["keyset"]])
-    qf1._keyset_cache[SHORT["keyset"]] = (V["positiveEnv"][SHORT["keyset"]], held)
+    digest = qf1._value_digest(V["positiveEnv"][SHORT["keyset"]])
+    qf1._keyset_cache[SHORT["keyset"]] = (digest, held)
     monkeypatch.setattr(qf1, "X25519PrivateKey", _fake_private_cls(ValueError("small order")))
     assert qf1.x25519(b"\x01" * 32, b"\x09" + b"\x00" * 31) == bytes(32)
     with pytest.raises(qf1.Qf1Error) as info:
