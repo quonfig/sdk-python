@@ -1,11 +1,15 @@
 # Changelog
 
-## Unreleased
+## 3.2.0 - 2026-11-30
 
-### Changed
+### Added
 
-- **Secrets are read from `secrets/` in the qf1 format; `decryptWith` is no
-  longer read.** (qfg-8seuf.10, spec `project/plans/secrets-qf1-spec.md`)
+- **qf1 secrets.** The SDK reads secrets stored in your workspace's
+  `secrets/` directory in the qf1 format (the format the `qfg secret`
+  commands write) and decrypts them on each get with private keys from your
+  environment. You read a secret with the usual getters, for example
+  `client.get_string("stripe.webhook.secret")`. (qfg-8seuf.10, qfg-8seuf,
+  spec `project/plans/secrets-qf1-spec.md`)
   - Datadir mode loads `secrets/` as a fifth directory, LAST, so a secret
     shadows a document with the same key still in `configs/`. A document
     loaded from `secrets/` is a secret because of its directory. Over the
@@ -23,11 +27,6 @@
     or stops config updates. The message starts `qf1 <class>: ` (for example
     `qf1 keyset_missing`, `qf1 key_not_held`) and names the keyset and the
     fingerprints needed and held, never key material or the value.
-  - **A value that still carries `decryptWith` now fails** with
-    `QuonfigDecryptionError` (message mentions `decryptWith`) instead of
-    being decrypted with the old `QUONFIG_ENCRYPTION_KEY*` key config. Move
-    such values to `secrets/` with `qfg secret migrate`. The old
-    `ciphertext--iv--tag` decryption and the key-config lookup are gone.
   - Telemetry reports a secret's evaluations with type `secret`, and its
     `selectedValue` is redacted like a confidential value (`*****` plus the
     first 5 hex characters of the MD5 of the stored ciphertext), even when
@@ -41,16 +40,31 @@
     `None`. Any `decryptWith` other than absent, `null` or `""` fails.
   - An invalid keyset name in a value is never quoted in an error (only its
     length is given); a valid one is truncated to 64 characters.
-  - A value that carries `decryptWith` fails even inside `secrets/` (it is
-    never decrypted). A runtime whose OpenSSL refuses X25519 (for example a
-    FIPS-restricted build) fails each secret with code `unsupported_runtime`.
-    A file in `secrets/` that cannot be loaded is skipped with a warning that
-    names the path and the error type only.
-  - **Minimum version.** Releases before this one do not read secrets. Over
-    the wire they return the raw `qf1:...` string as the value, with no
-    error. In datadir mode they never open `secrets/`: a key that exists only
-    there is missing, and a key still in `configs/` is served from that old
-    copy. Upgrade every backend that reads secrets before adding any.
+  - A runtime whose OpenSSL refuses X25519 (for example a FIPS-restricted
+    build) fails each secret with code `unsupported_runtime`. A file in
+    `secrets/` that cannot be loaded is skipped with a warning that names the
+    path and the error type only.
+
+### Changed
+
+- **Old-format `decryptWith` values no longer decrypt.** A value that carries
+  `decryptWith` (any value other than absent, `null` or `""`, in `configs/`,
+  in `secrets/` or over the wire) now fails with `QuonfigDecryptionError`
+  (code `decrypt_with_unsupported`, message mentions `decryptWith`) instead
+  of being decrypted with the old `QUONFIG_ENCRYPTION_KEY*` key config. As
+  with any failed read, the getter returns your default, returns `None` or
+  raises, per `on_no_default`. The old `ciphertext--iv--tag` decryption and
+  the key-config lookup are removed. Move such values to `secrets/` with
+  `qfg secret migrate`. (qfg-8seuf.10) Approved as a minor by Jeff
+  (qfg-8seuf.10, 2026-11-30; prod corpus scan 2026-11-30: 0 customer
+  workspaces hold decryptWith values).
+- **Minimum version.** Workspaces that store secrets in `secrets/` need
+  sdk-python 3.2.0 or newer, in both API (delivery) mode and datadir mode.
+  Releases before 3.2.0 do not read secrets. Over the wire they return the
+  raw `qf1:...` string as the value, with no error. In datadir mode they
+  never open `secrets/`: a key that exists only there is missing, and a key
+  still in `configs/` is served from that old copy. Upgrade every backend
+  that reads secrets before adding any. (qfg-8seuf.10)
 
 ### Deprecated
 
