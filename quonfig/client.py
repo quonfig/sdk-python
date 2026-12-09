@@ -24,6 +24,7 @@ from ._fork import register_instance
 from .context import (
     get_thread_context,
     merge_contexts,
+    merge_contexts_for_read,
     pop_scoped_context,
     push_scoped_context,
 )
@@ -2083,13 +2084,10 @@ class Quonfig:
 
     def _effective_contexts(self, contexts: Optional[Contexts]) -> Contexts:
         """Merge global, scoped (per thread / asyncio task), and per-call contexts."""
-        parts = [self._global_context]
-        thread_ctx = get_thread_context()
-        if thread_ctx:
-            parts.append(thread_ctx)
-        if contexts:
-            parts.append(contexts)
-        return merge_contexts(*[p for p in parts if p])
+        # Order global, scoped, per-call; a later layer's named context
+        # replaces the whole earlier one of the same name. The merge shares
+        # the layers' namespace dicts instead of copying them (qfg-hcu43.7).
+        return merge_contexts_for_read(self._global_context, get_thread_context(), contexts)
 
     # ------------------------------------------------------------------
     # Core evaluate + resolve
@@ -2737,9 +2735,8 @@ class Quonfig:
                     QUONFIG_SDK_LOGGING_CONTEXT_KEY_PROP: logger_path
                 }
             }
-            from .context import merge_contexts as _merge
-
-            resolved_contexts = _merge(contexts or {}, logger_ctx)
+            # Read-path merge: the result only feeds this one evaluation.
+            resolved_contexts = merge_contexts_for_read(contexts, logger_ctx)
         elif config_key is not None:
             resolved_config_key = config_key
         else:

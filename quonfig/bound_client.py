@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Any, List, Optional
 
 from .client import _NO_DEFAULT, Quonfig
-from .context import merge_contexts
+from .context import merge_contexts, merge_contexts_for_read
 from .types import Contexts, EvaluationDetails
 
 
@@ -89,7 +89,8 @@ class BoundQuonfig:
         into any per-call contexts. Supports both ``config_key=`` (primitive)
         and ``logger_path=`` (convenience) forms — see ``Quonfig.should_log``.
         """
-        merged = merge_contexts(self._contexts, contexts or {})
+        # Read-path merge: the result only feeds this one evaluation.
+        merged = merge_contexts_for_read(self._contexts, contexts)
         return self._client.should_log(
             config_key=config_key,
             desired_level=desired_level,

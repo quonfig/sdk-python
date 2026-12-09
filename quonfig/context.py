@@ -40,6 +40,31 @@ def merge_contexts(*contexts_list: Contexts) -> Contexts:
     return result
 
 
+def merge_contexts_for_read(*contexts_list: Optional[Contexts]) -> Contexts:
+    """The evaluation-path merge: same result as :func:`merge_contexts`
+    (later layer wins per namespace, a non-mapping namespace is skipped, the
+    namespace order is first appearance) without copying each namespace.
+
+    A plain ``dict`` namespace is shared with the caller's layer instead of
+    copied; any other mapping is still converted with ``dict()``. Only for a
+    merge that is read and then dropped within one evaluation: nothing on the
+    read path mutates or keeps it, and example-context telemetry copies what
+    it keeps at record time. Merges that are stored (global context,
+    ``scoped_context``, ``with_context``) keep using :func:`merge_contexts`
+    (qfg-hcu43.7).
+    """
+    result: Contexts = {}
+    for ctx in contexts_list:
+        if not ctx:
+            continue
+        for namespace, values in ctx.items():
+            if type(values) is dict:
+                result[namespace] = values
+            elif isinstance(values, Mapping):
+                result[namespace] = dict(values)
+    return result
+
+
 def get_context_value(contexts: Contexts, property_name: str) -> Tuple[Any, bool]:
     """
     Dotted-path lookup: "user.email" -> contexts["user"]["email"].

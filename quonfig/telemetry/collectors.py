@@ -91,7 +91,12 @@ def _copy_contexts_for_telemetry(contexts: Contexts) -> Contexts:
     for ns, vals in contexts.items():
         if not isinstance(vals, dict):
             continue
-        copied = telemetry_context_value(vals)
+        # Start from a fresh top-level copy of the namespace, as the client's
+        # merged context always was before the evaluation path stopped
+        # copying namespaces (qfg-hcu43.7). It only matters for the cycle
+        # check: a value that refers back to the namespace dict itself is
+        # copied once more before the cycle is cut, exactly as before.
+        copied = telemetry_context_value(dict(vals))
         if copied is not _DROP:
             out[ns] = copied
     return out
