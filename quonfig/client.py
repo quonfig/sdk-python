@@ -2319,9 +2319,11 @@ class Quonfig:
             # the original getters.
             if self._telemetry is not None:
                 result.resolved_value = resolved
-                result.reportable_value = compute_reportable_value_for(
-                    result.value, result.weighted_value_index, result.config_type
-                )
+                # As in _read: the aggregator drops log_level evaluations.
+                if result.config_type != "log_level":
+                    result.reportable_value = compute_reportable_value_for(
+                        result.value, result.weighted_value_index, result.config_type
+                    )
                 try:
                     self._telemetry.record_evaluation(result)
                     if merged:
