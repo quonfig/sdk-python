@@ -86,6 +86,15 @@ def _telemetry_value_on_path(value: Any, path: Tuple[int, ...]) -> Any:
     return _DROP
 
 
+# Context-telemetry fast path (qfg-hcu43.7). When a read's context adds nothing
+# (every field's shape is already recorded; the example is inside its rate
+# limit), the collectors return before taking their lock, without computing
+# type codes or copying anything. Only tests turn it off, to check that the
+# flushed payloads are byte-identical with and without it
+# (tests/unit/test_context_telemetry_fast_path.py).
+_CONTEXT_FAST_PATH = True
+
+
 def _copy_contexts_for_telemetry(contexts: Contexts) -> Contexts:
     out: Contexts = {}
     for ns, vals in contexts.items():
@@ -216,6 +225,8 @@ class ContextShapeCollector:
         self._lock = threading.Lock()
         self._shapes: Dict[str, Dict[str, int]] = defaultdict(dict)
         self._field_count = 0
+        # Reads answered by the fast path (test visibility only).
+        self.fast_path_hits = 0
 
     def is_enabled(self) -> bool:
         return self._enabled
@@ -229,6 +240,10 @@ class ContextShapeCollector:
 
     def record(self, contexts: Contexts) -> None:
         if not self._enabled:
+            return
+        if _CONTEXT_FAST_PATH and self._all_known(contexts):
+            # Nothing new: the locked loop below would change nothing.
+            self.fast_path_hits += 1
             return
         with self._lock:
             for namespace, values in contexts.items():
@@ -244,6 +259,22 @@ class ContextShapeCollector:
                         shape = self._shapes[namespace]
                     shape[field_name] = field_type_for_value(value)
                     self._field_count += 1
+
+    def _all_known(self, contexts: Contexts) -> bool:
+        """True when every field of every dict namespace is already in the
+        window. Reads without the lock: each lookup is atomic, and a drain
+        racing with it orders the read before the drain, as the lock would."""
+        shapes = self._shapes
+        for namespace, values in contexts.items():
+            if not isinstance(values, dict) or not values:
+                continue
+            shape = shapes.get(namespace)
+            if shape is None:
+                return False
+            for field_name in values:
+                if field_name not in shape:
+                    return False
+        return True
 
     def drain(self) -> Optional[TelemetryEvent]:
         with self._lock:
@@ -282,6 +313,8 @@ class ExampleContextCollector:
         self._lock = threading.Lock()
         self._examples: List[Tuple[int, Contexts]] = []
         self._seen: Dict[str, int] = {}
+        # Reads answered by the fast path (test visibility only).
+        self.fast_path_hits = 0
 
     def is_enabled(self) -> bool:
         return self._enabled
@@ -300,6 +333,13 @@ class ExampleContextCollector:
         if not key:
             return
         now = _millis()
+        if _CONTEXT_FAST_PATH:
+            # Already recorded within the rate limit: the locked check below
+            # would return too. Read without the lock (one atomic lookup).
+            last = self._seen.get(key)
+            if last is not None and now - last < self._rate_limit_ms:
+                self.fast_path_hits += 1
+                return
         with self._lock:
             if len(self._examples) >= self._max_data_size:
                 return
@@ -346,6 +386,9 @@ class ExampleContextCollector:
             key = ctx.get("key") or ctx.get("tracking_id")
             if key is not None:
                 parts.append(str(key))
+        if len(parts) < 2:
+            # Same string as the join below, without the sort.
+            return parts[0] if parts else ""
         return "|".join(sorted(parts))
 
     def _prune_cache(self) -> None:
