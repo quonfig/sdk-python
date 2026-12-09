@@ -33,3 +33,28 @@ def test_reads_do_not_take_the_store_lock() -> None:
     with store._lock:  # a reader on another thread would not block either
         assert store.get("a") is not None
         assert store.get_meta_environment() == "production"
+
+
+def test_evaluator_env_is_meta_environment_not_constructor_pin() -> None:
+    """Unchanged by qfg-hcu43.7: the evaluator selects environment rules by
+    the installed ``meta.environment`` (qfg-pinh), the same value
+    ``_effective_environment_id()`` returns; the constructor pin is ignored."""
+    from quonfig.evaluator import Evaluator
+    from tests.conftest import make_string_value
+
+    cfg = make_config(
+        "k",
+        [make_always_true_rule(make_string_value("default"))],
+        environment_id="staging",
+        environment_rules=[make_always_true_rule(make_string_value("staging-rule"))],
+    )
+    store = ConfigStore()
+    store.update(ConfigEnvelope(configs=[cfg], meta=Meta(version="v", environment="staging")))
+    for pin in ("", "Production", "staging"):
+        ev = Evaluator(store, pin)
+        assert ev._effective_environment_id() == "staging"
+        result = ev.evaluate("k", {})
+        assert result.reason == "RULE_MATCH" and result.value.value == "staging-rule", pin
+    store.update(ConfigEnvelope(configs=[cfg], meta=Meta(version="v2", environment="Production")))
+    result = Evaluator(store, "staging").evaluate("k", {})
+    assert result.reason == "DEFAULT" and result.value.value == "default"

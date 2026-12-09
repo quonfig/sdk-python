@@ -67,8 +67,13 @@ class Evaluator:
         # The cycle path with ``key`` appended is only built if an IN_SEG /
         # NOT_IN_SEG criterion is reached (see ``_compiled_matches``).
         seg_path = _seg_path
-        # One lock-free read of the installed (configs, environment) pair, so
-        # the config and the environment id always come from the same install.
+        # One lock-free read of the installed (configs, meta.environment) pair,
+        # so the config and the environment id always come from the same
+        # install. ``env_id`` is the same value ``_effective_environment_id()``
+        # returns: the installed envelope's ``meta.environment``. The
+        # constructor's ``environment_id`` pin is not consulted here, and was
+        # not before this change either (qfg-pinh): in datadir mode the loader
+        # already wrote the pinned env into ``meta.environment``.
         configs, env_id = self.store.snapshot()
         config = configs.get(key)
         if config is None:
