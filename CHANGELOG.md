@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+### Internal
+
+- Golden corpus replay (`tests/golden/test_golden_corpus.py`): replays the
+  20,000 cases of integration-test-data `corpus/golden-v1` through the public
+  client with telemetry at default settings and pins the SHA-256 of this SDK's
+  own output stream, produced on unmodified 3.2.0. Differences from the
+  corpus's reference outputs are written to a report and never fail the test.
+  The safety net for evaluation-path performance work. (qfg-hcu43.7)
+- Benchmark runner for integration-test-data `bench/` (`scripts/bench.py`),
+  emitting the JSON lines `bench/README.md` defines. Run by hand; not a CI
+  gate. (qfg-hcu43.7)
+- integration-test-data pin bumped to v2026.12.09 (adds `bench/` and
+  `corpus/golden-v1/`; no existing case changed).
+
+No library code changed.
+
 ## 3.2.0 - 2026-11-30
 
 ### Added
