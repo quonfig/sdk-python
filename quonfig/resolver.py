@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, Optional
 import mmh3
 
 from . import _qf1
+from ._compiled import weighted_info
 from .duration import parse_duration_millis
 from .exceptions import (
     QuonfigDecryptionError,
@@ -69,7 +70,11 @@ def compute_reportable_value_for(
             entry = variants[weighted_value_index]
             selected = entry.get("value") if isinstance(entry, dict) else None
             if isinstance(selected, dict):
-                redacted = compute_reportable_value(Value.from_dict(selected), config_type)
+                info = weighted_info(value)
+                decoded = info.decoded[weighted_value_index] if info is not None else None
+                if decoded is None:
+                    decoded = Value.from_dict(selected)
+                redacted = compute_reportable_value(decoded, config_type)
                 if redacted is not None:
                     return redacted
     return compute_reportable_value(value, config_type)
@@ -285,6 +290,18 @@ class Resolver:
             return None
 
         if 0 <= weighted_value_index < len(weighted_values):
+            # The variant's Value is decoded once per install (qfg-hcu43.7).
+            info = weighted_info(value)
+            if info is not None and info.variants is weighted_values:
+                decoded = info.decoded[weighted_value_index]
+                if decoded is not None:
+                    return self.resolve(
+                        decoded,
+                        contexts,
+                        config_key=config_key,
+                        value_type=value_type,
+                        stored_form=stored_form,
+                    )
             return self._resolve_selected(
                 weighted_values[weighted_value_index].get("value"),
                 contexts,

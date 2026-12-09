@@ -3,6 +3,7 @@ from __future__ import annotations
 import threading
 from typing import Callable, Dict, List, Optional
 
+from ._compiled import compile_config
 from .types import ConfigEnvelope, ConfigResponse
 
 
@@ -80,6 +81,11 @@ class ConfigStore:
         install is unconditional: a local data dir is the source of truth and
         always reports generation 0, so it must not be gated by the watermark.
         """
+        # Derive the per-install evaluation data (split property paths, one-of
+        # sets, compiled regexes, decoded weighted variants) before taking the
+        # lock, so readers are not held up by it. Never raises (qfg-hcu43.7).
+        for config in envelope.configs:
+            compile_config(config)
         with self._lock:
             if guard and self._installs > 0:
                 incoming = envelope.meta.generation

@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from ._compiled import has_targeting_rules_cached
+
 if TYPE_CHECKING:
     from .types import ConfigResponse
 
@@ -14,14 +16,10 @@ REASON_ERROR = 5
 
 
 def has_targeting_rules(config: "ConfigResponse") -> bool:
-    def _check(rules):
-        return any(c.operator != "ALWAYS_TRUE" for rule in rules for c in rule.criteria)
-
-    if _check(config.default.rules):
-        return True
-    if config.environment and _check(config.environment.rules):
-        return True
-    return False
+    """True when the config's default rules, or its first environment's
+    rules, have any criterion other than ALWAYS_TRUE. Computed once per
+    installed config and cached on it (qfg-hcu43.7)."""
+    return has_targeting_rules_cached(config)
 
 
 def compute_telemetry_reason(
