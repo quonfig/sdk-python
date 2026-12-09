@@ -2135,10 +2135,12 @@ class Quonfig:
             result.resolved_value = resolved
             # Redact selectedValue for confidential / encrypted values before
             # the eval-summary aggregator sees it (matches Reforge SDK
-            # reportable_wrapped_value pattern).
-            result.reportable_value = compute_reportable_value_for(
-                result.value, result.weighted_value_index, result.config_type
-            )
+            # reportable_wrapped_value pattern). The aggregator drops
+            # log_level evaluations, so their redacted form is never used.
+            if result.config_type != "log_level":
+                result.reportable_value = compute_reportable_value_for(
+                    result.value, result.weighted_value_index, result.config_type
+                )
             try:
                 self._telemetry.record_evaluation(result)
                 if merged:

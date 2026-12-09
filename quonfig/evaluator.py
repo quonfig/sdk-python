@@ -276,7 +276,11 @@ class Evaluator:
             if kind == K_ONE_OF or kind == K_NOT_ONE_OF:
                 one_of = cc.one_of
                 assert one_of is not None
-                hit = any(_canonical_str(v) in one_of for v in _ensure_list(prop_value))
+                if type(prop_value) is str:
+                    # A str is its own canonical string and a one-item list.
+                    hit = prop_value in one_of
+                else:
+                    hit = any(_canonical_str(v) in one_of for v in _ensure_list(prop_value))
                 return hit if kind == K_ONE_OF else not hit
             if kind == K_MATCHES or kind == K_NOT_MATCHES:
                 if not isinstance(prop_value, str) or cc.regex is _INVALID_REGEX:
