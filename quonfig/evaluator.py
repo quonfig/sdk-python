@@ -2,12 +2,13 @@ from __future__ import annotations
 
 import random
 import time
-from typing import TYPE_CHECKING, Any, Optional, Tuple
+from typing import TYPE_CHECKING, Any, List, Optional, Tuple
 
 import mmh3
 
 from ._compiled import (
     _INVALID_REGEX,
+    _RULE_ATTR,
     K_ALWAYS_TRUE,
     K_IN_SEG,
     K_IS_NOT_PRESENT,
@@ -66,7 +67,10 @@ class Evaluator:
         # The cycle path with ``key`` appended is only built if an IN_SEG /
         # NOT_IN_SEG criterion is reached (see ``_compiled_matches``).
         seg_path = _seg_path
-        config = self.store.get(key)
+        # One lock-free read of the installed (configs, environment) pair, so
+        # the config and the environment id always come from the same install.
+        configs, env_id = self.store.snapshot()
+        config = configs.get(key)
         if config is None:
             return EvalResult(
                 value=None,
@@ -79,7 +83,6 @@ class Evaluator:
             )
 
         # Try environment-specific rules first
-        env_id = self._effective_environment_id()
         matching_env = None
         for env in config.environments:
             if env.id == env_id:
@@ -89,33 +92,16 @@ class Evaluator:
             matching_env = config.environment
 
         if matching_env is not None:
-            for idx, rule in enumerate(matching_env.rules):
-                if self._rule_matches(rule, contexts, seg_path, key):
-                    wv_idx, hash_missing = self._weighted_index(rule, contexts, key)
-                    tr = compute_telemetry_reason(idx, wv_idx, config)
-                    return EvalResult(
-                        value=rule.value,
-                        raw_value=rule.value,
-                        value_type=config.value_type,
-                        reason="RULE_MATCH",
-                        row_index=idx,
-                        config_id=config.id,
-                        config_key=key,
-                        config_type=config.type,
-                        weighted_value_index=wv_idx,
-                        telemetry_reason=tr,
-                        hash_property_missing=hash_missing,
-                    )
-
-        for idx, rule in enumerate(config.default.rules):
-            if self._rule_matches(rule, contexts, seg_path, key):
+            idx = self._first_match(matching_env.rules, contexts, seg_path, key)
+            if idx >= 0:
+                rule = matching_env.rules[idx]
                 wv_idx, hash_missing = self._weighted_index(rule, contexts, key)
                 tr = compute_telemetry_reason(idx, wv_idx, config)
                 return EvalResult(
                     value=rule.value,
                     raw_value=rule.value,
                     value_type=config.value_type,
-                    reason="DEFAULT",
+                    reason="RULE_MATCH",
                     row_index=idx,
                     config_id=config.id,
                     config_key=key,
@@ -124,6 +110,25 @@ class Evaluator:
                     telemetry_reason=tr,
                     hash_property_missing=hash_missing,
                 )
+
+        idx = self._first_match(config.default.rules, contexts, seg_path, key)
+        if idx >= 0:
+            rule = config.default.rules[idx]
+            wv_idx, hash_missing = self._weighted_index(rule, contexts, key)
+            tr = compute_telemetry_reason(idx, wv_idx, config)
+            return EvalResult(
+                value=rule.value,
+                raw_value=rule.value,
+                value_type=config.value_type,
+                reason="DEFAULT",
+                row_index=idx,
+                config_id=config.id,
+                config_key=key,
+                config_type=config.type,
+                weighted_value_index=wv_idx,
+                telemetry_reason=tr,
+                hash_property_missing=hash_missing,
+            )
 
         return EvalResult(
             value=None,
@@ -209,6 +214,25 @@ class Evaluator:
             if running_sum >= threshold:
                 return i, hash_missing
         return 0, hash_missing
+
+    def _first_match(
+        self, rules: List[Rule], contexts: Contexts, seg_path: Tuple[str, ...], key: str
+    ) -> int:
+        """Index of the first rule whose criteria all match, or -1."""
+        idx = 0
+        for rule in rules:
+            ccs = rule.__dict__.get(_RULE_ATTR)
+            if ccs is None:
+                ccs = compiled_rule(rule)
+            for cc in ccs:
+                if cc.kind != K_ALWAYS_TRUE and not self._compiled_matches(
+                    cc, contexts, seg_path, key
+                ):
+                    break
+            else:
+                return idx
+            idx += 1
+        return -1
 
     def _rule_matches(
         self,
