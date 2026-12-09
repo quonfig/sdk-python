@@ -28,11 +28,38 @@ def test_snapshot_pairs_configs_with_environment() -> None:
 
 
 def test_reads_do_not_take_the_store_lock() -> None:
+    # The store lock is an RLock, so it is held on ANOTHER thread here: holding
+    # it on the reading thread would let a locked read re-enter and pass.
+    import threading
+
     store = ConfigStore()
     store.update(_envelope("production", "a"))
-    with store._lock:  # a reader on another thread would not block either
-        assert store.get("a") is not None
-        assert store.get_meta_environment() == "production"
+    held, release = threading.Event(), threading.Event()
+
+    def holder() -> None:
+        with store._lock:
+            held.set()
+            release.wait(5)
+
+    results: list = []
+
+    def reader() -> None:
+        results.append(store.get("a") is not None)
+        results.append(store.snapshot()[1])
+        results.append(store.get_meta_environment())
+
+    t_hold = threading.Thread(target=holder, daemon=True)
+    t_hold.start()
+    assert held.wait(5)
+    t_read = threading.Thread(target=reader, daemon=True)
+    t_read.start()
+    t_read.join(1)
+    blocked = t_read.is_alive()
+    release.set()
+    t_hold.join(5)
+    t_read.join(5)
+    assert not blocked, "a store read waited for the store lock"
+    assert results == [True, "production", "production"]
 
 
 def test_evaluator_env_is_meta_environment_not_constructor_pin() -> None:
