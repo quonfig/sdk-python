@@ -1,8 +1,8 @@
 """The evaluation-path context merge (qfg-hcu43.7) gives the same result as
 ``merge_contexts``: later layer wins per namespace and replaces the whole
 earlier context of that name, order global -> scoped -> per-call, a
-non-mapping namespace is skipped, namespace order is first appearance. It
-only stops copying plain-dict namespaces."""
+non-mapping namespace is skipped, namespace order is first appearance. Each
+namespace is still copied."""
 
 from __future__ import annotations
 
@@ -32,10 +32,14 @@ def test_same_result_and_order_as_merge_contexts() -> None:
         assert all(type(v) is dict for v in got.values())
 
 
-def test_plain_dict_namespaces_are_shared_not_copied() -> None:
+def test_namespaces_are_copied_not_shared() -> None:
+    # The read works from a snapshot of the caller's dicts, as merge_contexts
+    # gives; a caller changing its dict on another thread mid-read must not
+    # reach the evaluator or the telemetry collectors.
     user = {"key": "u"}
     merged = merge_contexts_for_read({"user": user})
-    assert merged["user"] is user
+    assert merged["user"] == user
+    assert merged["user"] is not user
 
 
 def test_per_call_named_context_replaces_global_one_through_client(tmp_path) -> None:

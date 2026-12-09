@@ -2085,8 +2085,8 @@ class Quonfig:
     def _effective_contexts(self, contexts: Optional[Contexts]) -> Contexts:
         """Merge global, scoped (per thread / asyncio task), and per-call contexts."""
         # Order global, scoped, per-call; a later layer's named context
-        # replaces the whole earlier one of the same name. The merge shares
-        # the layers' namespace dicts instead of copying them (qfg-hcu43.7).
+        # replaces the whole earlier one of the same name. Each namespace is
+        # copied, so the read works from its own snapshot (qfg-hcu43.7).
         return merge_contexts_for_read(self._global_context, get_thread_context(), contexts)
 
     # ------------------------------------------------------------------

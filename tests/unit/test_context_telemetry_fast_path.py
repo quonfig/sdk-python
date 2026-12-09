@@ -196,9 +196,8 @@ def test_fast_path_ships_on() -> None:
 def test_self_referencing_namespace_example_matches_copied_merge(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The read path no longer copies namespaces; the example copy starts from
-    a fresh namespace copy, so a namespace that refers to itself is cut one
-    level down, exactly as when the merged context was a copy."""
+    """The read merge copies each namespace, so a namespace that refers to
+    itself is cut one level down in the example, as in 3.2.0."""
     monkeypatch.setattr(collectors, "_millis", _Clock())
     client = Quonfig(
         datadir=_workspace(tmp_path),
@@ -219,3 +218,44 @@ def test_self_referencing_namespace_example_matches_copied_merge(
     examples = [e for e in body["events"] if "exampleContexts" in e][0]
     ctx = examples["exampleContexts"]["examples"][0]["contextSet"]["contexts"][0]
     assert ctx == {"type": "user", "values": {"key": "u", "self": {"key": "u"}}}
+
+
+def test_caller_mutating_its_context_mid_read_keeps_telemetry_and_snapshot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A caller (on another thread, unsynchronised) may change the dict it
+    passed while a read runs. The read works from its own copy of each
+    namespace, as 3.2.0 did: the shape and example records still land, and
+    what is recorded is the context as it was when the read started. The
+    mutation is injected deterministically at the point where the shape
+    collector runs Python code inside its loop over the namespace."""
+    monkeypatch.setattr(collectors, "_millis", _Clock())
+    client = Quonfig(
+        datadir=_workspace(tmp_path),
+        environment="Production",
+        enable_quonfig_user_context=False,
+        sdk_key="123-production-diff-SDK",
+        telemetry_url="http://127.0.0.1:9",
+    ).init()
+    user: Dict[str, Any] = {"key": "u1", "country": "US"}
+    real = collectors.field_type_for_value
+
+    def racing_field_type(value: Any) -> int:
+        user["late"] = "added"  # the other thread adds a key mid-loop
+        return real(value)
+
+    monkeypatch.setattr(collectors, "field_type_for_value", racing_field_type)
+    try:
+        assert client.get_bool("flag.targeted", contexts={"user": user}) is True
+        reporter = client._telemetry
+        assert reporter is not None
+        body = json.loads(reporter._serialize_window() or b"{}")
+    finally:
+        client.close()
+    by_kind = {k: v for event in body["events"] for k, v in event.items()}
+    assert "contextShapes" in by_kind, by_kind.keys()
+    assert "exampleContexts" in by_kind, by_kind.keys()
+    shapes = {s["name"]: s["fieldTypes"] for s in by_kind["contextShapes"]["shapes"]}
+    assert set(shapes["user"]) == {"key", "country"}
+    ctx = by_kind["exampleContexts"]["examples"][0]["contextSet"]["contexts"][0]
+    assert ctx == {"type": "user", "values": {"key": "u1", "country": "US"}}

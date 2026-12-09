@@ -15,6 +15,15 @@ needs today and only apply on the pinned CPython minor (other minors run the
 measurement, so it cannot rot, but do not compare it). Wall-clock time is
 never asserted here; ``scripts/bench.py`` records it.
 
+What this guard catches: the per-install derivations (property paths, one-of
+sets, regexes, weighted variants), the string fast path for one-of, the read
+merge's cheap type check, and anything that adds Python-level work or
+allocation to a read. What it cannot see, because the work is C-level or
+skipped work makes no extra Python calls: the context-telemetry fast path
+(guarded by the fast-path hit ratio in ``test_context_telemetry_fast_path.py``)
+and lock-free store reads (guarded by ``test_store_snapshot.py``, which holds
+the lock on another thread).
+
 To re-pin after a deliberate change, run with ``READ_COST_PRINT=1`` and
 ``-s`` on the pinned minor and copy the printed table. If the pin moves to
 3.12 or later, ``sys.monitoring`` is the cheaper counter there; the numbers
@@ -42,7 +51,9 @@ SCENARIOS = os.path.join(ITD_DIR, "bench", "scenarios.yaml")
 
 # (scenario/case, telemetry) -> (max Python calls, max peak bytes).
 # Measured on CPython 3.11.5 at this change: actual calls + 3, actual bytes
-# rounded up to the next 128 above +15%. Before the change (3.2.0) log-level/d
+# rounded up to the next 128 above +15%. The log-level byte ceilings were
+# re-pinned (896 -> 1,280; measured 688 -> 1,056) when the read merge went
+# back to copying each namespace, so a read works from its own snapshot. Before the change (3.2.0) log-level/d
 # made 67 / 76 calls and peaked at 1,752 bytes; flag-targeted/default made
 # 141 / 151 calls and peaked at 3,904 bytes.
 CEILINGS: Dict[Tuple[str, str], Tuple[int, int]] = {
@@ -56,14 +67,14 @@ CEILINGS: Dict[Tuple[str, str], Tuple[int, int]] = {
     ("flag-targeted/rollout-in", "default"): (55, 1024),
     ("flag-targeted/rollout-out", "default"): (55, 1024),
     ("flag-targeted/default", "default"): (48, 1024),
-    ("log-level/a", "off"): (28, 896),
-    ("log-level/b", "off"): (28, 896),
-    ("log-level/c", "off"): (34, 896),
-    ("log-level/d", "off"): (30, 896),
-    ("log-level/a", "default"): (36, 896),
-    ("log-level/b", "default"): (36, 896),
-    ("log-level/c", "default"): (42, 896),
-    ("log-level/d", "default"): (38, 896),
+    ("log-level/a", "off"): (28, 1280),
+    ("log-level/b", "off"): (28, 1280),
+    ("log-level/c", "off"): (34, 1280),
+    ("log-level/d", "off"): (30, 1280),
+    ("log-level/a", "default"): (36, 1280),
+    ("log-level/b", "default"): (36, 1280),
+    ("log-level/c", "default"): (42, 1280),
+    ("log-level/d", "default"): (38, 1280),
 }
 
 

@@ -7,15 +7,16 @@
 - Faster typed reads. On the integration-test-data bench workload a read now
   makes less than half as many Python-level calls (four-rule log-level lookup,
   catch-all case: 67 -> 27 with telemetry off, 76 -> 35 at default
-  settings) and peaks at 688 bytes instead of 1,752. No public API, returned
+  settings) and peaks at 1,056 bytes instead of 1,752. No public API, returned
   value or telemetry payload changes. (qfg-hcu43.7)
   - Property paths, one-of sets, regexes, weighted variants and the
     has-targeting-rules flag are derived once when a config installs, not on
     every evaluation. An invalid regex still evaluates to false and never
     fails the install.
-  - The global, scoped and per-call contexts are merged per read without
-    copying each named context; precedence is unchanged (a per-call named
-    context replaces the whole global one of the same name).
+  - The global, scoped and per-call contexts are merged per read with fewer
+    Python-level steps; each named context is still copied, so a read works
+    from its own snapshot. Precedence is unchanged (a per-call named context
+    replaces the whole global one of the same name).
   - Context telemetry skips its locks when a read's context adds nothing new
     to the window.
   - Config reads no longer take the store lock; the evaluator reads the
