@@ -19,6 +19,7 @@ machine's real ``QUONFIG_KEYSET*`` variables.
 from __future__ import annotations
 
 import json
+import logging
 import os
 from pathlib import Path
 from typing import Any, Dict, Iterator, List
@@ -83,6 +84,9 @@ def test_vector_file_shape() -> None:
     assert len(NEGATIVE) >= 58
     assert sum(1 for n in NEGATIVE if n["mustReject"]) >= 34
     assert len(KEY_ENTRY) >= 18
+    # qf2 runway (spec 6.2 step 4, decision 50).
+    assert sum(1 for c in DECRYPT_ONLY if c["name"].startswith("env-future-entry-")) >= 3
+    assert sum(1 for c in KEY_ENTRY if "expectedSkipped" in c) >= 2
     assert V["constants"]["hkdfInfoHex"] == qf1.HKDF_INFO.hex()
     assert V["constants"]["okmLength"] == qf1.OKM_LENGTH
 
@@ -192,6 +196,27 @@ def test_decrypt_only(case: Dict[str, Any]) -> None:
     assert out.encode("utf-8").hex() == case["plaintextHex"]
 
 
+def test_only_future_entries_is_key_not_held_with_an_empty_held_list() -> None:
+    case = next(n for n in NEGATIVE if n["name"] == "keyset-only-future-entries")
+    with pytest.raises(qf1.Qf1Error) as info:
+        qf1.decrypt(case["ciphertext"], env=case["env"])
+    assert info.value.code == "key_not_held"
+    assert "fingerprints []" in str(info.value)
+
+
+def test_future_entry_warning_is_once_per_parse(caplog: pytest.LogCaptureFixture) -> None:
+    # The parsed keyset is cached per env value, so repeated reads of the same
+    # value warn once, not once per read.
+    case = next(c for c in DECRYPT_ONLY if c["name"] == "env-future-entry-after-qf1-key")
+    qf1._clear_keyset_cache()
+    with caplog.at_level(logging.WARNING, logger="quonfig._qf1"):
+        for _ in range(3):
+            assert qf1.decrypt(case["ciphertext"], env=case["env"]) == case["plaintext"]
+    warnings = [r for r in caplog.records if r.name == "quonfig._qf1"]
+    assert len(warnings) == 1
+    assert "entry 2 (qf2) is a later key format; skipped" in warnings[0].getMessage()
+
+
 # --------------------------------------------------------------------------
 # negative
 # --------------------------------------------------------------------------
@@ -264,7 +289,7 @@ def test_reads_only_the_named_keyset_env_var() -> None:
 
 
 @pytest.mark.parametrize("case", KEY_ENTRY, ids=_ids(KEY_ENTRY))
-def test_key_entry_cases(case: Dict[str, Any]) -> None:
+def test_key_entry_cases(case: Dict[str, Any], caplog: pytest.LogCaptureFixture) -> None:
     if case["kind"] == "privateKeyEntry":
         if "expectedError" in case:
             with pytest.raises(qf1.Qf1Error) as info:
@@ -280,8 +305,33 @@ def test_key_entry_cases(case: Dict[str, Any]) -> None:
             qf1.parse_keyset_env(case["keyset"], case["input"])
         assert info.value.code == case["expectedError"]
     else:
-        held = qf1.parse_keyset_env(case["keyset"], case["input"])
+        with caplog.at_level(logging.WARNING, logger="quonfig._qf1"):
+            held = qf1.parse_keyset_env(case["keyset"], case["input"])
         assert sorted(held) == sorted(case["expectedFingerprints"])
+        _assert_skip_warning(caplog, case["keyset"], case["input"], case.get("expectedSkipped", []))
+
+
+def _assert_skip_warning(
+    caplog: pytest.LogCaptureFixture, keyset: str, value: str, skipped: List[Dict[str, Any]]
+) -> None:
+    """Spec 6.2 step 4 / 9.2: ONE warning per parse that skipped future-version
+    entries, naming the keyset and each entry's position and version prefix,
+    never any part of an entry's body."""
+    warnings = [r for r in caplog.records if r.name == "quonfig._qf1"]
+    if not skipped:
+        assert warnings == []
+        return
+    assert len(warnings) == 1
+    msg = warnings[0].getMessage()
+    assert warnings[0].levelno == logging.WARNING
+    assert keyset in msg
+    for s in skipped:
+        assert f"entry {s['position']} ({s['version']})" in msg
+    for piece in value.split(","):
+        body = piece.strip(" \t\r\n").partition("-priv-")[2]
+        if body:
+            assert body not in msg
+            assert body[:8] not in msg
 
 
 def test_keyset_unset_is_missing() -> None:

@@ -27,11 +27,12 @@ import base64
 import binascii
 import hashlib
 import hmac
+import logging
 import os
 import re
 import threading
 from dataclasses import dataclass, field
-from typing import Any, Dict, Mapping, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from cryptography.exceptions import InvalidTag, UnsupportedAlgorithm
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
@@ -56,6 +57,13 @@ _BASE64URL_RE = re.compile(r"[A-Za-z0-9_-]+")
 _OTHER_VERSION_RE = re.compile(r"qf[1-9][0-9]*:")
 # Spec 6.2 step 2: ONLY these four; never the platform's general strip().
 _ENV_STRIP = " \t\r\n"
+# Spec 6.2 step 4 (decision 50): a private key entry of a LATER format
+# (qf2-priv-, qf10-priv-, ...) is skipped, not parsed and not an error. Always
+# used with ``fullmatch``. qf0, leading zeros, uppercase and public entries do
+# not match, so they still make the keyset keyset_invalid.
+_FUTURE_PRIVATE_ENTRY_RE = re.compile(r"(qf(?:[2-9]|[1-9][0-9]+))-priv-[A-Za-z0-9_-]+")
+
+logger = logging.getLogger(__name__)
 
 
 class Qf1Error(QuonfigDecryptionError):
@@ -215,7 +223,11 @@ class HeldKey:
 
 
 def parse_keyset_env(keyset: str, value: Optional[str]) -> Dict[str, HeldKey]:
-    """Spec 6.2: the env var's value -> {fingerprint: key}."""
+    """Spec 6.2: the env var's value -> {fingerprint: key}.
+
+    Future-version private entries (``qf2-priv-...``; step 4) are skipped with
+    one warning. A keyset that holds only such entries returns an empty map,
+    so a qf1 value on it fails ``key_not_held``."""
     if value is None:
         raise Qf1Error("keyset_missing", f"this runtime has no {_name(keyset)}")
     pieces = [p.strip(_ENV_STRIP) for p in value.split(",")]
@@ -223,7 +235,13 @@ def parse_keyset_env(keyset: str, value: Optional[str]) -> Dict[str, HeldKey]:
     if not entries:
         raise Qf1Error("keyset_missing", f"{_name(keyset)} is set but holds no keys")
     held: Dict[str, HeldKey] = {}
+    skipped: List[str] = []
     for position, entry in enumerate(entries, start=1):
+        future = _FUTURE_PRIVATE_ENTRY_RE.fullmatch(entry)
+        if future is not None:
+            # Position and version prefix only: never any part of the body.
+            skipped.append(f"entry {position} ({future.group(1)})")
+            continue
         bad = False
         try:
             private = parse_private_key_entry(entry)
@@ -244,6 +262,15 @@ def parse_keyset_env(keyset: str, value: Optional[str]) -> Dict[str, HeldKey]:
                 "keyset_invalid", f"{_name(keyset)} holds two different keys with fingerprint {fp}"
             )
         held[fp] = HeldKey(private=private, public=public)
+    if skipped:
+        # One warning per parse; the parsed keyset is cached per env value,
+        # so a steady env warns once, not once per read.
+        logger.warning(
+            "qf1: %s %s %s; skipped",
+            _name(keyset),
+            ", ".join(skipped),
+            "is a later key format" if len(skipped) == 1 else "are later key formats",
+        )
     return held
 
 

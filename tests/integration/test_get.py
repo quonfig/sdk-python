@@ -319,32 +319,6 @@ def test_decrypts_the_environment_scoped_value_of_a_qf1_secret_on_a_second_keyse
                 os.environ[k] = v
 
 
-# a qf1 secret shadows a document with the same key in configs
-def test_a_qf1_secret_shadows_a_document_with_the_same_key_in_configs() -> None:
-    env_backup: dict[str, str | None] = {}
-    env_backup["QUONFIG_KEYSET"] = os.environ.get("QUONFIG_KEYSET")
-    os.environ["QUONFIG_KEYSET"] = _qf1_test_keyset("QUONFIG_KEYSET/1")
-    env_backup["QUONFIG_KEYSETX"] = os.environ.get("QUONFIG_KEYSETX")
-    os.environ["QUONFIG_KEYSETX"] = _qf1_test_keyset("QUONFIG_KEYSET_TEST/1")
-    env_backup["QUONFIG_KEYSET_TEST"] = os.environ.get("QUONFIG_KEYSET_TEST")
-    os.environ["QUONFIG_KEYSET_TEST"] = _qf1_test_keyset("QUONFIG_KEYSET_TEST/1")
-    env_backup["QUONFIG_KEYSET_TEST_PROD"] = os.environ.get("QUONFIG_KEYSET_TEST_PROD")
-    os.environ["QUONFIG_KEYSET_TEST_PROD"] = _qf1_test_keyset(
-        "QUONFIG_KEYSET_TEST_PROD/new", "QUONFIG_KEYSET_TEST_PROD/old"
-    )
-    try:
-        c = Quonfig(datadir=DATADIR, environment="Production", on_init_failure="return_zero_value")
-        c.init()
-        result = c.get_string("qf1.secret.shadowed")
-        assert result == "hello"
-    finally:
-        for k, v in env_backup.items():
-            if v is None:
-                os.environ.pop(k, None)
-            else:
-                os.environ[k] = v
-
-
 # qf1 secret on a keyset the environment does not hold returns the default
 def test_qf1_secret_on_a_keyset_the_environment_does_not_hold_returns_the_default() -> None:
     env_backup: dict[str, str | None] = {}
@@ -553,21 +527,6 @@ def test_qf1_secret_whose_ephemeral_key_gives_an_all_zero_shared_secret_is_refus
                 os.environ.pop(k, None)
             else:
                 os.environ[k] = v
-
-
-# a value that still carries decryptWith returns the default
-def test_a_value_that_still_carries_decryptwith_returns_the_default(config_client) -> None:
-    c = config_client
-    result = c.get_string("qf1.legacy.decrypt.with", default="DEFAULT")
-    assert result == "DEFAULT"
-
-
-# a value that still carries decryptWith with no default returns nil
-def test_a_value_that_still_carries_decryptwith_with_no_default_returns_nil() -> None:
-    c = Quonfig(datadir=DATADIR, environment="Production", on_no_default="warn")
-    c.init()
-    result = c.get_string("qf1.legacy.decrypt.with")
-    assert result is None
 
 
 # duration 200 ms

@@ -48,7 +48,7 @@ jobs:
           path: integration-test-data
           # Kept equal to the pin in test.yaml; scripts/check-itd-pins.sh (run
           # by test.yaml) fails CI when the refs across workflows differ.
-          ref: v2026.12.09
+          ref: v2026.12.10
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
