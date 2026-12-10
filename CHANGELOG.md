@@ -1,14 +1,20 @@
 # Changelog
 
-## Unreleased
+## 3.2.1 - 2026-12-10
 
 ### Changed
 
-- Faster typed reads. On the integration-test-data bench workload a read now
-  makes less than half as many Python-level calls (four-rule log-level lookup,
-  catch-all case: 67 -> 27 with telemetry off, 76 -> 35 at default
-  settings) and peaks at 1,056 bytes instead of 1,752. No public API, returned
-  value or telemetry payload changes. (qfg-hcu43.7)
+- Faster typed reads: a flag or config read now takes about half the time it
+  did in 3.2.0. On the integration-test-data bench workload (CPython 3.11,
+  telemetry at default settings) a four-rule log-level lookup went from about
+  9.0 us to 4.4 us (-52%) and a targeted flag that falls through to its
+  default went from about 15.0 us to 6.3 us (-58%); across the log-level and
+  flag-targeted cases the gain is 39% to 67%. A read also makes less than
+  half as many Python-level calls (four-rule log-level lookup, catch-all
+  case: 67 -> 27 with telemetry off, 76 -> 35 at default settings) and peaks
+  at 1,056 bytes instead of 1,752. No behaviour or API change: returned
+  values, evaluation details and telemetry payloads are unchanged, verified
+  against a pinned 20,000-case golden corpus. (qfg-hcu43.7)
   - Property paths, one-of sets, regexes, weighted variants and the
     has-targeting-rules flag are derived once when a config installs, not on
     every evaluation. An invalid regex still evaluates to false and never
