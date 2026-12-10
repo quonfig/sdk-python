@@ -40,6 +40,28 @@ def merge_contexts(*contexts_list: Contexts) -> Contexts:
     return result
 
 
+def merge_contexts_for_read(*contexts_list: Optional[Contexts]) -> Contexts:
+    """The evaluation-path merge: same result as :func:`merge_contexts`
+    (later layer wins per namespace, a non-mapping namespace is skipped, the
+    namespace order is first appearance), with a cheaper type check for the
+    common plain-``dict`` namespace and no empty placeholder layers.
+
+    Every namespace is still copied with ``dict()`` (one C-level copy). The
+    read then works from its own snapshot, so a caller that changes the dict
+    it passed, on another thread, while the read runs cannot change rule
+    results half way through or make context telemetry fail, exactly as with
+    :func:`merge_contexts` (qfg-hcu43.7).
+    """
+    result: Contexts = {}
+    for ctx in contexts_list:
+        if not ctx:
+            continue
+        for namespace, values in ctx.items():
+            if type(values) is dict or isinstance(values, Mapping):
+                result[namespace] = dict(values)
+    return result
+
+
 def get_context_value(contexts: Contexts, property_name: str) -> Tuple[Any, bool]:
     """
     Dotted-path lookup: "user.email" -> contexts["user"]["email"].

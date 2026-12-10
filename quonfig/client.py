@@ -24,6 +24,7 @@ from ._fork import register_instance
 from .context import (
     get_thread_context,
     merge_contexts,
+    merge_contexts_for_read,
     pop_scoped_context,
     push_scoped_context,
 )
@@ -2083,13 +2084,10 @@ class Quonfig:
 
     def _effective_contexts(self, contexts: Optional[Contexts]) -> Contexts:
         """Merge global, scoped (per thread / asyncio task), and per-call contexts."""
-        parts = [self._global_context]
-        thread_ctx = get_thread_context()
-        if thread_ctx:
-            parts.append(thread_ctx)
-        if contexts:
-            parts.append(contexts)
-        return merge_contexts(*[p for p in parts if p])
+        # Order global, scoped, per-call; a later layer's named context
+        # replaces the whole earlier one of the same name. Each namespace is
+        # copied, so the read works from its own snapshot (qfg-hcu43.7).
+        return merge_contexts_for_read(self._global_context, get_thread_context(), contexts)
 
     # ------------------------------------------------------------------
     # Core evaluate + resolve
@@ -2137,10 +2135,12 @@ class Quonfig:
             result.resolved_value = resolved
             # Redact selectedValue for confidential / encrypted values before
             # the eval-summary aggregator sees it (matches Reforge SDK
-            # reportable_wrapped_value pattern).
-            result.reportable_value = compute_reportable_value_for(
-                result.value, result.weighted_value_index, result.config_type
-            )
+            # reportable_wrapped_value pattern). The aggregator drops
+            # log_level evaluations, so their redacted form is never used.
+            if result.config_type != "log_level":
+                result.reportable_value = compute_reportable_value_for(
+                    result.value, result.weighted_value_index, result.config_type
+                )
             try:
                 self._telemetry.record_evaluation(result)
                 if merged:
@@ -2319,9 +2319,11 @@ class Quonfig:
             # the original getters.
             if self._telemetry is not None:
                 result.resolved_value = resolved
-                result.reportable_value = compute_reportable_value_for(
-                    result.value, result.weighted_value_index, result.config_type
-                )
+                # As in _read: the aggregator drops log_level evaluations.
+                if result.config_type != "log_level":
+                    result.reportable_value = compute_reportable_value_for(
+                        result.value, result.weighted_value_index, result.config_type
+                    )
                 try:
                     self._telemetry.record_evaluation(result)
                     if merged:
@@ -2737,9 +2739,8 @@ class Quonfig:
                     QUONFIG_SDK_LOGGING_CONTEXT_KEY_PROP: logger_path
                 }
             }
-            from .context import merge_contexts as _merge
-
-            resolved_contexts = _merge(contexts or {}, logger_ctx)
+            # Read-path merge: the result only feeds this one evaluation.
+            resolved_contexts = merge_contexts_for_read(contexts, logger_ctx)
         elif config_key is not None:
             resolved_config_key = config_key
         else:

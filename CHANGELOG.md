@@ -2,8 +2,32 @@
 
 ## Unreleased
 
+### Changed
+
+- Faster typed reads. On the integration-test-data bench workload a read now
+  makes less than half as many Python-level calls (four-rule log-level lookup,
+  catch-all case: 67 -> 27 with telemetry off, 76 -> 35 at default
+  settings) and peaks at 1,056 bytes instead of 1,752. No public API, returned
+  value or telemetry payload changes. (qfg-hcu43.7)
+  - Property paths, one-of sets, regexes, weighted variants and the
+    has-targeting-rules flag are derived once when a config installs, not on
+    every evaluation. An invalid regex still evaluates to false and never
+    fails the install.
+  - The global, scoped and per-call contexts are merged per read with fewer
+    Python-level steps; each named context is still copied, so a read works
+    from its own snapshot. Precedence is unchanged (a per-call named context
+    replaces the whole global one of the same name).
+  - Context telemetry skips its locks when a read's context adds nothing new
+    to the window.
+  - Config reads no longer take the store lock; the evaluator reads the
+    config and the environment from one install.
+
 ### Internal
 
+- Read-path cost guard (`tests/unit/test_read_path_cost_guard.py`): pins the
+  Python-level call count and tracemalloc peak of one read for the bench
+  log-level and flag-targeted cases, telemetry off and on, on CPython 3.11.
+  (qfg-hcu43.7)
 - Golden corpus replay (`tests/golden/test_golden_corpus.py`): replays the
   20,000 cases of integration-test-data `corpus/golden-v1` through the public
   client with telemetry at default settings and pins the SHA-256 of this SDK's
@@ -15,8 +39,6 @@
   gate. (qfg-hcu43.7)
 - integration-test-data pin bumped to v2026.12.09 (adds `bench/` and
   `corpus/golden-v1/`; no existing case changed).
-
-No library code changed.
 
 ## 3.2.0 - 2026-11-30
 

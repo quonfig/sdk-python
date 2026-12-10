@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import threading
-from typing import Callable, Dict, List, Optional
+from typing import Callable, Dict, List, Optional, Tuple
 
+from ._compiled import compile_config
 from .types import ConfigEnvelope, ConfigResponse
 
 
@@ -12,6 +13,12 @@ class ConfigStore:
         self._configs: Dict[str, ConfigResponse] = {}
         self._etag: Optional[str] = None
         self._meta_environment: str = ""
+        # The installed (configs, meta.environment) pair, replaced as ONE
+        # attribute on every accepted install. Evaluation reads it without the
+        # lock: the install already swaps in a new dict instead of mutating
+        # the old one, and an attribute read is atomic, so a reader sees one
+        # whole install or the previous one (qfg-hcu43.7).
+        self._snapshot: Tuple[Dict[str, ConfigResponse], str] = (self._configs, "")
         # Canonical-ordering watermark (qfg-7h5d.1.8). ``_generation`` is the
         # Meta.generation of the currently-installed envelope; ``_installs``
         # counts every accepted install across the client's lifetime (initial
@@ -23,8 +30,13 @@ class ConfigStore:
         self._installs: int = 0
 
     def get(self, key: str) -> Optional[ConfigResponse]:
-        with self._lock:
-            return self._configs.get(key)
+        # Lock-free: see ``_snapshot``.
+        return self._snapshot[0].get(key)
+
+    def snapshot(self) -> Tuple[Dict[str, ConfigResponse], str]:
+        """The installed ``(configs by key, meta.environment)`` pair, read
+        without the lock. Treat the dict as read-only."""
+        return self._snapshot
 
     def keys(self) -> List[str]:
         with self._lock:
@@ -80,6 +92,11 @@ class ConfigStore:
         install is unconditional: a local data dir is the source of truth and
         always reports generation 0, so it must not be gated by the watermark.
         """
+        # Derive the per-install evaluation data (split property paths, one-of
+        # sets, compiled regexes, decoded weighted variants) before taking the
+        # lock, so readers are not held up by it. Never raises (qfg-hcu43.7).
+        for config in envelope.configs:
+            compile_config(config)
         with self._lock:
             if guard and self._installs > 0:
                 incoming = envelope.meta.generation
@@ -99,6 +116,7 @@ class ConfigStore:
             # active environment and reports its id here. The evaluator uses this
             # as the env id when the consumer did NOT pin one (qfg-xpln.3).
             self._meta_environment = envelope.meta.environment
+            self._snapshot = (self._configs, self._meta_environment)
             # An UNVERSIONED install (generation <= 0) only happens on a
             # guarded path while the held generation is 0 (or on a fresh
             # store), but it carries no ordering info, so it must never LOWER
@@ -132,5 +150,5 @@ class ConfigStore:
 
     def get_meta_environment(self) -> str:
         """The active environment id reported by the server (``meta.environment``)."""
-        with self._lock:
-            return self._meta_environment
+        # Lock-free: see ``_snapshot``.
+        return self._snapshot[1]
