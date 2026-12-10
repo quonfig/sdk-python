@@ -28,6 +28,12 @@
   Python-level call count and tracemalloc peak of one read for the bench
   log-level and flag-targeted cases, telemetry off and on, on CPython 3.11.
   (qfg-hcu43.7)
+- Weekly benchmark workflow (`.github/workflows/bench.yaml`, CI only, not
+  shipped in the package): runs `scripts/bench.py` against
+  integration-test-data `bench/` every Monday 10:45 UTC and on dispatch,
+  uploads the JSON lines as an artifact (90 days), writes a step-summary table
+  and posts the headline cases to Slack. Never a PR or required check.
+  (qfg-hcu43.8)
 - Golden corpus replay (`tests/golden/test_golden_corpus.py`): replays the
   20,000 cases of integration-test-data `corpus/golden-v1` through the public
   client with telemetry at default settings and pins the SHA-256 of this SDK's
