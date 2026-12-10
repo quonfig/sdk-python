@@ -87,6 +87,10 @@ token = client.get_string("stripe.webhook.secret")
   variable named by the value it decrypts.
 - Entries are comma-separated; spaces, tabs, CR and LF around entries are
   ignored. One unparseable entry makes the whole keyset invalid.
+- A private key of a later format (`qf2-priv-...`, `qf10-priv-...`) is
+  skipped with one warning that names only its position and version, so one
+  variable can hold a qf1 key and its successor. A keyset that holds only
+  later-format keys has no qf1 key, so its qf1 secrets fail `key_not_held`.
 - A missing keyset, an invalid one, or a key this runtime does not hold fails
   only the secrets that need it, as `QuonfigDecryptionError` (see the table
   above). The SDK still starts and serves every other key. The message
@@ -96,19 +100,13 @@ token = client.get_string("stripe.webhook.secret")
   with the same key still in `configs/`.
 - Telemetry reports secrets with type `secret` and only a hash of the stored
   ciphertext.
-- Values that still use the old `decryptWith` format are no longer read:
-  they fail with `QuonfigDecryptionError`. Migrate them with
-  `qfg secret migrate`.
 - `QuonfigDecryptionError.code` names the failure (`keyset_missing`,
-  `key_not_held`, `decrypt_with_unsupported`, ...) without parsing the
-  message.
+  `key_not_held`, ...) without parsing the message.
 - Older SDK releases do not read secrets: over the wire they return the raw
   `qf1:...` string as the value, and in datadir mode they never open
   `secrets/`, so a secret-only key is missing and a key still in `configs/`
   is served from that old copy. Upgrade every backend that reads secrets
   first.
-- `quonfig.crypto` (the old-format helpers) is deprecated and unused by the
-  SDK.
 
 ## Context
 

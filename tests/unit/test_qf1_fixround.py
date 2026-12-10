@@ -48,7 +48,7 @@ def _errors() -> List[QuonfigDecryptionError]:
             qf1.decrypt(case["ciphertext"], env=case["env"])
         except QuonfigDecryptionError as e:
             out.append(e)
-    out.append(QuonfigDecryptionError("plain", code="decrypt_with_unsupported"))
+    out.append(QuonfigDecryptionError("plain", code="unsupported_runtime"))
     out.append(QuonfigDecryptionError("no code"))
     return out
 

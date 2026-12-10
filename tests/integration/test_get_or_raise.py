@@ -236,6 +236,187 @@ def test_deprecated_on_init_failure_return_behaves_as_continue_when_every_delive
         close()
 
 
+# pre-ready STRING details report PROVIDER_NOT_READY
+def test_pre_ready_string_details_report_provider_not_ready() -> None:
+    c, err, elapsed_ms, close = _init_failure_client(
+        "continue", ["http://127.0.0.1:1", "http://127.0.0.1:2"], [], None, 500
+    )
+    try:
+        assert err is None, f"on_init_failure continue: init() must return, raised {err!r}"
+        details = c.get_string_details("any-key")
+        assert details.reason == "ERROR", details
+        assert details.error_code == "PROVIDER_NOT_READY", details
+        assert details.value is None, details
+    finally:
+        close()
+
+
+# pre-ready INT details report PROVIDER_NOT_READY
+def test_pre_ready_int_details_report_provider_not_ready() -> None:
+    c, err, elapsed_ms, close = _init_failure_client(
+        "continue", ["http://127.0.0.1:1", "http://127.0.0.1:2"], [], None, 500
+    )
+    try:
+        assert err is None, f"on_init_failure continue: init() must return, raised {err!r}"
+        details = c.get_int_details("any-key")
+        assert details.reason == "ERROR", details
+        assert details.error_code == "PROVIDER_NOT_READY", details
+        assert details.value is None, details
+    finally:
+        close()
+
+
+# pre-ready DOUBLE details report PROVIDER_NOT_READY
+def test_pre_ready_double_details_report_provider_not_ready() -> None:
+    c, err, elapsed_ms, close = _init_failure_client(
+        "continue", ["http://127.0.0.1:1", "http://127.0.0.1:2"], [], None, 500
+    )
+    try:
+        assert err is None, f"on_init_failure continue: init() must return, raised {err!r}"
+        details = c.get_float_details("any-key")
+        assert details.reason == "ERROR", details
+        assert details.error_code == "PROVIDER_NOT_READY", details
+        assert details.value is None, details
+    finally:
+        close()
+
+
+# pre-ready BOOLEAN details report PROVIDER_NOT_READY
+def test_pre_ready_boolean_details_report_provider_not_ready() -> None:
+    c, err, elapsed_ms, close = _init_failure_client(
+        "continue", ["http://127.0.0.1:1", "http://127.0.0.1:2"], [], None, 500
+    )
+    try:
+        assert err is None, f"on_init_failure continue: init() must return, raised {err!r}"
+        details = c.get_bool_details("any-key")
+        assert details.reason == "ERROR", details
+        assert details.error_code == "PROVIDER_NOT_READY", details
+        assert details.value is None, details
+    finally:
+        close()
+
+
+# pre-ready STRING_LIST details report PROVIDER_NOT_READY
+def test_pre_ready_string_list_details_report_provider_not_ready() -> None:
+    c, err, elapsed_ms, close = _init_failure_client(
+        "continue", ["http://127.0.0.1:1", "http://127.0.0.1:2"], [], None, 500
+    )
+    try:
+        assert err is None, f"on_init_failure continue: init() must return, raised {err!r}"
+        details = c.get_string_list_details("any-key")
+        assert details.reason == "ERROR", details
+        assert details.error_code == "PROVIDER_NOT_READY", details
+        assert details.value is None, details
+    finally:
+        close()
+
+
+# pre-ready JSON details report PROVIDER_NOT_READY
+def test_pre_ready_json_details_report_provider_not_ready() -> None:
+    c, err, elapsed_ms, close = _init_failure_client(
+        "continue", ["http://127.0.0.1:1", "http://127.0.0.1:2"], [], None, 500
+    )
+    try:
+        assert err is None, f"on_init_failure continue: init() must return, raised {err!r}"
+        details = c.get_json_details("any-key")
+        assert details.reason == "ERROR", details
+        assert details.error_code == "PROVIDER_NOT_READY", details
+        assert details.value is None, details
+    finally:
+        close()
+
+
+# pre-ready enabled returns false
+def test_pre_ready_enabled_returns_false() -> None:
+    c, err, elapsed_ms, close = _init_failure_client(
+        "continue", ["http://127.0.0.1:1", "http://127.0.0.1:2"], [], None, 500
+    )
+    try:
+        assert err is None, f"on_init_failure continue: init() must return, raised {err!r}"
+        result = c.is_feature_enabled("any-flag")
+        assert result is False
+    finally:
+        close()
+
+
+# pre-ready INT get_or_raise raises missing_default
+def test_pre_ready_int_get_or_raise_raises_missing_default() -> None:
+    c, err, elapsed_ms, close = _init_failure_client(
+        "continue", ["http://127.0.0.1:1", "http://127.0.0.1:2"], [], None, 500
+    )
+    try:
+        assert err is None, f"on_init_failure continue: init() must return, raised {err!r}"
+        with pytest.raises(QuonfigKeyNotFoundError):
+            c.get_int("any-key")
+    finally:
+        close()
+
+
+# pre-ready DOUBLE get_or_raise raises missing_default
+def test_pre_ready_double_get_or_raise_raises_missing_default() -> None:
+    c, err, elapsed_ms, close = _init_failure_client(
+        "continue", ["http://127.0.0.1:1", "http://127.0.0.1:2"], [], None, 500
+    )
+    try:
+        assert err is None, f"on_init_failure continue: init() must return, raised {err!r}"
+        with pytest.raises(QuonfigKeyNotFoundError):
+            c.get_float("any-key")
+    finally:
+        close()
+
+
+# pre-ready BOOLEAN get_or_raise raises missing_default
+def test_pre_ready_boolean_get_or_raise_raises_missing_default() -> None:
+    c, err, elapsed_ms, close = _init_failure_client(
+        "continue", ["http://127.0.0.1:1", "http://127.0.0.1:2"], [], None, 500
+    )
+    try:
+        assert err is None, f"on_init_failure continue: init() must return, raised {err!r}"
+        with pytest.raises(QuonfigKeyNotFoundError):
+            c.get_bool("any-key")
+    finally:
+        close()
+
+
+# pre-ready STRING_LIST get_or_raise raises missing_default
+def test_pre_ready_string_list_get_or_raise_raises_missing_default() -> None:
+    c, err, elapsed_ms, close = _init_failure_client(
+        "continue", ["http://127.0.0.1:1", "http://127.0.0.1:2"], [], None, 500
+    )
+    try:
+        assert err is None, f"on_init_failure continue: init() must return, raised {err!r}"
+        with pytest.raises(QuonfigKeyNotFoundError):
+            c.get_string_list("any-key")
+    finally:
+        close()
+
+
+# pre-ready DURATION get_or_raise raises missing_default
+def test_pre_ready_duration_get_or_raise_raises_missing_default() -> None:
+    c, err, elapsed_ms, close = _init_failure_client(
+        "continue", ["http://127.0.0.1:1", "http://127.0.0.1:2"], [], None, 500
+    )
+    try:
+        assert err is None, f"on_init_failure continue: init() must return, raised {err!r}"
+        with pytest.raises(QuonfigKeyNotFoundError):
+            c.get_duration("any-key")
+    finally:
+        close()
+
+
+# pre-ready JSON get_or_raise raises missing_default
+def test_pre_ready_json_get_or_raise_raises_missing_default() -> None:
+    c, err, elapsed_ms, close = _init_failure_client(
+        "continue", ["http://127.0.0.1:1", "http://127.0.0.1:2"], [], None, 500
+    )
+    try:
+        assert err is None, f"on_init_failure continue: init() must return, raised {err!r}"
+        with pytest.raises(QuonfigKeyNotFoundError):
+            c.get_json("any-key")
+    finally:
+        close()
+
+
 # init with on_init_failure fail raises at once when every delivery leg answers 404
 def test_init_with_on_init_failure_fail_raises_at_once_when_every_delivery_leg_answers_404() -> (
     None
@@ -738,14 +919,6 @@ def test_raises_unable_to_decrypt_for_a_qf1_secret_whose_shared_secret_is_all_ze
                 os.environ.pop(k, None)
             else:
                 os.environ[k] = v
-
-
-# raises unable_to_decrypt for a value that still carries decryptWith
-def test_raises_unable_to_decrypt_for_a_value_that_still_carries_decryptwith() -> None:
-    c = Quonfig(datadir=DATADIR, environment="Production", on_no_default="error")
-    c.init()
-    with pytest.raises(QuonfigDecryptionError):
-        c.get_string("qf1.legacy.decrypt.with")
 
 
 # raises an error if an env-var-provided duration 30s cannot be coerced

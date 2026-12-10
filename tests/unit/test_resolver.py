@@ -14,8 +14,8 @@ def make_store() -> ConfigStore:
     return ConfigStore()
 
 
-def make_value(vtype: str, val, confidential=False, decrypt_with=None) -> Value:
-    return Value(type=vtype, value=val, confidential=confidential, decrypt_with=decrypt_with)
+def make_value(vtype: str, val, confidential=False) -> Value:
+    return Value(type=vtype, value=val, confidential=confidential)
 
 
 class TestTypeCoercion:

@@ -166,10 +166,9 @@ def test_unset_env_var_stays_general() -> None:
 
 def test_decryption_failure_stays_general() -> None:
     cfg = _config(
-        "secret.key",
-        "string",
-        Value(type="string", value="not-ciphertext", confidential=True, decrypt_with="missing.key"),
+        "secret.key", "string", Value(type="string", value="not-ciphertext", confidential=True)
     )
+    cfg.type = "secret"  # a secret whose value is not qf1 fails decryption
     c = _client([cfg])
     _assert_error(c.get_string_details("secret.key"), "GENERAL")
     _assert_error(c.evaluate_details("secret.key"), "GENERAL")

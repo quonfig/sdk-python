@@ -1,5 +1,52 @@
 # Changelog
 
+## Unreleased
+
+Planned as **4.0.0** (major): removes the old `decryptWith` secrets format.
+
+### BREAKING
+
+- **`quonfig.crypto` is removed** (`encrypt`, `decrypt`,
+  `generate_new_hex_key`, `generate_new_b64_key`), the helpers for the old
+  `decryptWith` format, deprecated since 3.2.0. `import quonfig.crypto` now
+  raises `ModuleNotFoundError`. (qfg-8seuf.29.9)
+- **`Value.decrypt_with` is removed**, and the SDK no longer reads a value's
+  `decryptWith` field at all. A config that still carries it has an unknown
+  field, which the SDK ignores like any other: the value is served as stored
+  instead of failing with `QuonfigDecryptionError`. The
+  `decrypt_with_unsupported` code is gone from `QuonfigDecryptionError.code`.
+  (qfg-8seuf.29.9)
+
+### Added
+
+- **The keyset env var may hold later-format private keys** (qf1 spec 6.2
+  step 4). An entry such as `qf2-priv-...` or `qf10-priv-...` is skipped with
+  one warning per parse that names only the keyset, the entry's position and
+  its version (`qf1: QUONFIG_KEYSET_PROD entry 2 (qf2) is a later key
+  format; skipped`), never key material. The `qf1-priv-` entries keep
+  working, so one variable can hold a qf1 key and its successor. A keyset
+  holding only later-format entries fails its qf1 secrets with
+  `key_not_held`. Other bad entries (`qf0-priv-`, `qf01-priv-`, `QF2-PRIV-`,
+  public entries, a malformed body) still make the whole keyset
+  `keyset_invalid`. sdk-python 4.0.0 is the first release safe to run with a
+  qf2 key in the env var. (qfg-0wbpl.5)
+
+### Upgrade notes
+
+- Code that imported `quonfig.crypto` must stop: those helpers only served
+  the old format, which no SDK reads any more. Use qf1 secrets (`secrets/`,
+  `qfg secret`, `QUONFIG_KEYSET*`).
+- Code that built `Value(..., decrypt_with=...)` must drop the argument.
+- A value still in the old format (carrying `decryptWith`) used to fail on
+  read; it now returns its stored ciphertext as a plain value. Move such
+  values to `secrets/` with `qfg secret migrate` before upgrading.
+
+### Internal
+
+- Integration tests regenerated from integration-test-data v2026.12.10
+  (decryptWith cases dropped, qf1 future-entry vectors and pre-ready getter
+  cases added); every workflow pins v2026.12.10.
+
 ## 3.2.1 - 2026-12-10
 
 ### Changed
