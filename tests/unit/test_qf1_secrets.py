@@ -145,7 +145,7 @@ def test_secret_shadows_a_configs_twin(tmp_path: Path, monkeypatch: pytest.Monke
     monkeypatch.setenv(SHORT["keyset"], V["positiveEnv"][SHORT["keyset"]])
     twin = _doc(
         "twin",
-        {"type": "string", "value": "old-ct", "confidential": True, "decryptWith": "old.key"},
+        {"type": "string", "value": "old-ct", "confidential": True},
     )
     ws = _workspace(
         tmp_path,
@@ -209,12 +209,12 @@ def test_missing_keyset_fails_only_values_on_it(
 
 
 # --------------------------------------------------------------------------
-# R1: decryptWith is never read
+# decryptWith (removed in 4.0.0) is an unknown field
 # --------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("confidential", [True, False])
-def test_decrypt_with_value_fails(tmp_path: Path, confidential: bool) -> None:
+def test_decrypt_with_field_is_ignored(tmp_path: Path, confidential: bool) -> None:
     value: Dict[str, Any] = {"type": "string", "value": "ab--cd--ef", "decryptWith": "key.cfg"}
     if confidential:
         value["confidential"] = True
@@ -227,11 +227,8 @@ def test_decrypt_with_value_fails(tmp_path: Path, confidential: bool) -> None:
     )
     c = _client(ws)
     try:
-        with pytest.raises(QuonfigDecryptionError) as info:
-            c.get_string("old")
-        assert "decryptWith" in str(info.value)
-        assert c.get_string("old", default="d") == "d"
-        assert c.get("old", default="d") == "d"
+        assert c.get_string("old") == "ab--cd--ef"
+        assert c.get("old", default="d") == "ab--cd--ef"
     finally:
         c.close()
 

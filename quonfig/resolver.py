@@ -12,7 +12,6 @@ from . import _qf1
 from ._compiled import weighted_info
 from .duration import parse_duration_millis
 from .exceptions import (
-    QuonfigDecryptionError,
     QuonfigEnvVarCoerceError,
     QuonfigEnvVarNotSetError,
     QuonfigValueTypeError,
@@ -31,8 +30,7 @@ def compute_reportable_value(value: Value, config_type: str = "") -> Optional[st
     ``config_value_unwrapper.py:69-78``):
 
     * Trigger: the config is a secret (``config_type == "secret"``, whether or
-      not its value carries ``confidential``), ``value.confidential`` is True,
-      or ``value.decrypt_with`` is set.
+      not its value carries ``confidential``) or ``value.confidential`` is True.
     * Hash input: the raw ``value.value`` as a string, i.e. the value AS
       STORED. For a secret that is the ``qf1:`` **ciphertext**; the hash is
       never computed over the decrypted plaintext (qf1 spec 13.5). For plain
@@ -43,7 +41,7 @@ def compute_reportable_value(value: Value, config_type: str = "") -> Optional[st
     """
     if value is None:
         return None
-    if not (config_type == "secret" or value.confidential or value.decrypt_with):
+    if not (config_type == "secret" or value.confidential):
         return None
     raw = value.value
     digest = hashlib.md5(str(raw).encode()).hexdigest()[:5]
@@ -121,8 +119,7 @@ class Resolver:
         ``config_type`` is the config's family. A ``secret`` (a document from
         ``secrets/``, or a ``type: "secret"`` wire entry) is decrypted as qf1
         here, lazily, on every get; a keyset problem fails only this read
-        (qf1 spec 8, 9.3). A value that still carries ``decryptWith`` always
-        fails: that format is no longer read (spec 13.3 R1).
+        (qf1 spec 8, 9.3).
 
         ``value_type`` is the config's declared valueType. An ENV_VAR-provided
         value is coerced to it strictly; an uncoercible value raises
@@ -139,15 +136,6 @@ class Resolver:
         a malformed duration raises ``QuonfigEnvVarCoerceError`` either way."""
         if value is None:
             return None
-
-        # Any decryptWith other than absent / null / "" (a string, number,
-        # list, object, true or false) fails; nothing is looked up (R1).
-        if value.decrypt_with is not None and value.decrypt_with != "":
-            raise QuonfigDecryptionError(
-                f"Config '{config_key}' has a value that still carries decryptWith; "
-                "this SDK no longer reads that format. Store it in secrets/ as a qf1 secret.",
-                code="decrypt_with_unsupported",
-            )
 
         if config_type == "secret":
             return self._resolve_secret(value, config_key, stored_form=stored_form)

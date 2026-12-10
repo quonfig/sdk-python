@@ -1,17 +1,13 @@
 """qf1 hardening beyond the shared vectors (qfg-8seuf.10 validation items).
 
-R1 for every decryptWith shape, the keyset cache (hits, env changes, bound),
-version prefixes the vectors do not pin, the 3.5 order with two faults,
-which library errors map to which class, and that the read path never
-touches the deprecated ``quonfig.crypto`` module.
+The keyset cache (hits, env changes, bound), version prefixes the vectors do
+not pin, the 3.5 order with two faults, which library errors map to which
+class, and that a leftover ``decryptWith`` field is an ignored unknown field
+(4.0.0 removed that format, qfg-8seuf.29.9).
 """
 
 from __future__ import annotations
 
-import os
-import subprocess
-import sys
-import textwrap
 from typing import Any, Dict, Iterator, List
 
 import pytest
@@ -67,18 +63,20 @@ def _client(entries: List[Dict[str, Any]]) -> Quonfig:
 
 
 # --------------------------------------------------------------------------
-# 1. R1 for every decryptWith shape
+# 1. decryptWith is an unknown field (removed in 4.0.0)
 # --------------------------------------------------------------------------
 
-FAILING_SHAPES = ["key.cfg", 5, 0, 1.5, [], ["key.cfg"], {}, {"a": 1}, True, False, " "]
+SHAPES = ["key.cfg", 5, 0, 1.5, [], ["key.cfg"], {}, {"a": 1}, True, False, " ", "", None]
 
 
 @pytest.mark.parametrize("confidential", [True, False])
-@pytest.mark.parametrize("shape", FAILING_SHAPES, ids=[repr(s) for s in FAILING_SHAPES])
-def test_decrypt_with_of_any_shape_fails_and_reads_no_key_config(
+@pytest.mark.parametrize("shape", SHAPES, ids=[repr(s) for s in SHAPES])
+def test_decrypt_with_of_any_shape_is_ignored_and_reads_no_key_config(
     shape: Any, confidential: bool
 ) -> None:
-    value: Dict[str, Any] = {"type": "string", "value": "stored-old-value", "decryptWith": shape}
+    # Like any other unknown field: the value is served as stored, and the
+    # config it names is never looked up.
+    value: Dict[str, Any] = {"type": "string", "value": "stored-value", "decryptWith": shape}
     if confidential:
         value["confidential"] = True
     c = _client([_doc("old", value), _doc("key.cfg", {"type": "string", "value": "00" * 32})])
@@ -90,21 +88,14 @@ def test_decrypt_with_of_any_shape_fails_and_reads_no_key_config(
         return real_get(key)
 
     c._store.get = spy  # type: ignore[method-assign]
-    with pytest.raises(QuonfigDecryptionError) as info:
-        c.get("old")
-    assert info.value.code == "decrypt_with_unsupported"
-    assert "decryptWith" in str(info.value)
-    assert "stored-old-value" not in str(info.value)
+    assert c.get("old") == "stored-value"
+    assert c.get_string_details("old").error_code is None
     assert "key.cfg" not in reads
-    assert c.get("old", default="d") == "d"
 
 
-@pytest.mark.parametrize("present, shape", [(False, None), (True, None), (True, "")])
-def test_absent_null_or_empty_decrypt_with_is_a_plain_value(present: bool, shape: Any) -> None:
-    value: Dict[str, Any] = {"type": "string", "value": "plain"}
-    if present:
-        value["decryptWith"] = shape
-    assert _client([_doc("p", value)]).get("p") == "plain"
+def test_quonfig_crypto_is_gone() -> None:
+    with pytest.raises(ModuleNotFoundError):
+        __import__("quonfig.crypto")
 
 
 # --------------------------------------------------------------------------
@@ -285,113 +276,6 @@ def test_code_is_on_the_public_exception_type(case: Dict[str, Any]) -> None:
 
 def test_public_exception_code_defaults_to_none() -> None:
     assert QuonfigDecryptionError("x").code is None
-
-
-# --------------------------------------------------------------------------
-# deprecated quonfig.crypto is never on the read path
-# --------------------------------------------------------------------------
-
-
-def test_read_path_never_imports_quonfig_crypto(tmp_path: Any) -> None:
-    script = textwrap.dedent(
-        f"""
-        import json, sys
-        from quonfig import Quonfig
-        from quonfig.evaluator import Evaluator
-        from quonfig.types import ConfigEnvelope
-
-        def doc(key, value, t="config"):
-            rule = {{"criteria": [{{"operator": "ALWAYS_TRUE"}}], "value": value}}
-            return {{"id": key, "key": key, "type": t, "valueType": "string",
-                    "default": {{"rules": [rule]}}, "environments": [{{"id": "Production", "rules": [rule]}}]}}
-
-        entries = [
-            doc("plain", {{"type": "string", "value": "p"}}),
-            doc("conf", {{"type": "string", "value": "c", "confidential": True}}),
-            doc("old", {{"type": "string", "value": "a--b--c", "confidential": True, "decryptWith": "k"}}),
-            doc("k", {{"type": "string", "value": "00"}}),
-            doc("sec", {{"type": "string", "value": {SHORT["ciphertext"]!r}, "confidential": True}}, "secret"),
-            doc("bad", {{"type": "string", "value": "nope", "confidential": True}}, "secret"),
-        ]
-        c = Quonfig(sdk_key="", datadir=None, environment="Production", on_init_failure="continue",
-                    on_no_default="ignore", collect_evaluation_summaries=False,
-                    context_upload_mode="none", enable_quonfig_user_context=False)
-        c._store.update(ConfigEnvelope.from_dict({{"configs": entries, "meta": {{"version": "v", "environment": "Production"}}}}))
-        c._evaluator = Evaluator(c._store, "Production")
-        c._started = True
-        for k in ["plain", "conf", "old", "k", "sec", "bad"]:
-            c.get(k)
-            c.get_string_details(k)
-            c.evaluate_details(k)
-        assert "quonfig.crypto" not in sys.modules, "read path imported quonfig.crypto"
-        print("OK")
-        """
-    )
-    env = {k: v for k, v in os.environ.items() if not k.startswith("QUONFIG_KEYSET")}
-    env[SHORT["keyset"]] = V["positiveEnv"][SHORT["keyset"]]
-    r = subprocess.run(
-        [sys.executable, "-c", script], capture_output=True, text=True, env=env, timeout=60
-    )
-    assert r.returncode == 0, r.stderr
-    assert r.stdout.strip().endswith("OK")
-
-
-# --------------------------------------------------------------------------
-# A. R1 beats the secret path
-# --------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize("confidential", [True, False])
-def test_decrypt_with_on_a_secret_fails_before_decryption(
-    monkeypatch: pytest.MonkeyPatch, confidential: bool
-) -> None:
-    # A genuine qf1 value the runtime CAN decrypt, but carrying decryptWith.
-    monkeypatch.setenv(SHORT["keyset"], V["positiveEnv"][SHORT["keyset"]])
-    value: Dict[str, Any] = {"type": "string", "value": SHORT["ciphertext"], "decryptWith": "k"}
-    if confidential:
-        value["confidential"] = True
-    calls: List[int] = []
-    real = qf1.decrypt
-    monkeypatch.setattr(qf1, "decrypt", lambda *a, **k: calls.append(1) or real(*a, **k))
-    c = _client([_doc("s", value, doc_type="secret")])
-    with pytest.raises(QuonfigDecryptionError) as info:
-        c.get("s")
-    assert info.value.code == "decrypt_with_unsupported"
-    assert calls == []
-    assert SHORT["plaintext"] not in str(info.value)
-
-
-def test_decrypt_with_on_a_datadir_secret_fails(
-    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    import json
-
-    monkeypatch.setenv(SHORT["keyset"], V["positiveEnv"][SHORT["keyset"]])
-    base = tmp_path / "ws"
-    (base / "secrets").mkdir(parents=True)
-    (base / "quonfig.json").write_text(json.dumps({"environments": [ENV]}))
-    doc = _doc(
-        "s",
-        {"type": "string", "value": SHORT["ciphertext"], "confidential": True, "decryptWith": "k"},
-        doc_type="secret",
-    )
-    (base / "secrets" / "s.json").write_text(json.dumps(doc))
-    c = Quonfig(
-        sdk_key="",
-        datadir=str(base),
-        environment=ENV,
-        on_no_default="error",
-        collect_evaluation_summaries=False,
-        context_upload_mode="none",
-        enable_quonfig_user_context=False,
-    )
-    c.init()
-    try:
-        with pytest.raises(QuonfigDecryptionError) as info:
-            c.get_string("s")
-        assert info.value.code == "decrypt_with_unsupported"
-    finally:
-        c.close()
 
 
 # --------------------------------------------------------------------------

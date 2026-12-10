@@ -242,11 +242,9 @@ def _env_config() -> ConfigResponse:
 
 
 def _encrypted_config() -> ConfigResponse:
-    return _config(
-        "secret",
-        "string",
-        Value(type="string", value="ciphertext", confidential=True, decrypt_with="no.such.key"),
-    )
+    cfg = _config("secret", "string", Value(type="string", value="ciphertext", confidential=True))
+    cfg.type = "secret"  # a secret whose value is not qf1 fails decryption
+    return cfg
 
 
 @pytest.mark.parametrize(

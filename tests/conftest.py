@@ -17,8 +17,8 @@ from quonfig.types import (
 )
 
 
-def make_value(vtype: str, val, confidential: bool = False, decrypt_with=None) -> Value:
-    return Value(type=vtype, value=val, confidential=confidential, decrypt_with=decrypt_with)
+def make_value(vtype: str, val, confidential: bool = False) -> Value:
+    return Value(type=vtype, value=val, confidential=confidential)
 
 
 def make_bool_value(val: bool) -> Value:

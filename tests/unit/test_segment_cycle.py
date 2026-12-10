@@ -151,38 +151,3 @@ class TestSegmentCycle:
             _flag("flag", "IN_SEG", "seg.a"),
         ]
         assert _client(configs).get_string("flag") == "hit"
-
-
-class TestDecryptWithCycle:
-    def test_decrypt_with_self_reference_does_not_loop(self):
-        # A confidential value whose decryptWith points at its own key. The
-        # resolver reads the key config's raw value without resolving it, so
-        # this must fail as a decryption error rather than recurse.
-        config = ConfigResponse(
-            id="id-secret",
-            key="secret",
-            type="config",
-            value_type="string",
-            send_to_client_sdk=False,
-            default=RuleSet(
-                rules=[
-                    Rule(
-                        criteria=[Criterion(operator="ALWAYS_TRUE")],
-                        value=Value(
-                            type="string",
-                            value="not-real-ciphertext--abcd",
-                            confidential=True,
-                            decrypt_with="secret",
-                        ),
-                    )
-                ]
-            ),
-        )
-        c = _client([config])
-        # Must not raise RecursionError; any non-recursive outcome is fine.
-        try:
-            c.get_string("secret", default="fallback")
-        except RecursionError:  # pragma: no cover - the failure we guard against
-            raise
-        except Exception:
-            pass
