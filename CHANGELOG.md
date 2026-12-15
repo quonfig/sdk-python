@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-Planned as **4.0.0** (major): removes the old `decryptWith` secrets format.
+## 4.0.0 - 2026-12-14
+
+Major release: removes the old `decryptWith` secrets format.
 
 ### BREAKING
 
