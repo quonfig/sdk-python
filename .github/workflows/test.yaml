@@ -91,8 +91,14 @@ jobs:
           git diff --exit-code tests/integration/ \
             || { echo "::error::Generated integration tests are out of sync with integration-test-data. Run 'npm run generate -- --target=python' in integration-test-data/generators, run ruff format, and commit the result."; exit 1; }
 
+      # Every runner in this matrix can do X-Wing (cryptography from
+      # poetry.lock). QUONFIG_REQUIRE_XWING makes
+      # tests/unit/test_xwing_required.py fail if the capability probe ever
+      # says no, so the qf2 vector tests cannot turn into silent skips.
       - name: Test
         working-directory: sdk-python
+        env:
+          QUONFIG_REQUIRE_XWING: "1"
         run: poetry run pytest
 
       # Export the locked main-group deps to requirements.txt and pass to
