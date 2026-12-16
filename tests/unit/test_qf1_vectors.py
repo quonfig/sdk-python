@@ -214,7 +214,7 @@ def test_future_entry_warning_is_once_per_parse(caplog: pytest.LogCaptureFixture
             assert qf1.decrypt(case["ciphertext"], env=case["env"]) == case["plaintext"]
     warnings = [r for r in caplog.records if r.name == "quonfig._qf1"]
     assert len(warnings) == 1
-    assert "entry 2 (qf2) is a later key format; skipped" in warnings[0].getMessage()
+    assert "entry 2 (qf3) is a later key format; skipped" in warnings[0].getMessage()
 
 
 # --------------------------------------------------------------------------
