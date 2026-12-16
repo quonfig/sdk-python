@@ -77,6 +77,11 @@ jobs:
       # green against the old copy. Regenerate from the pinned tag, re-run
       # ruff format (the generator emits unformatted code), and fail if
       # anything differs from what is committed.
+      #
+      # tests/integration/test_secrets_qf2.py (the opt-in qf2 suite) is not
+      # covered by this check yet: the pinned tag's generator refuses
+      # --with=qf2 for python. integration-test-data PR #63 adds it; once a tag
+      # carries it, bump the pin and add --with=qf2 here (qfg-71so0.5).
       - name: Check generated integration tests are in sync
         if: matrix.python-version == '3.13'
         working-directory: sdk-python
