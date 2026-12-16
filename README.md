@@ -70,13 +70,15 @@ without a default under `on_no_default="error"` so the getter raises.
 ## Secrets
 
 Secrets live in your workspace's `secrets/` directory, encrypted to a public
-key with the qf1 format (`qf1:<KEYSET>:<fingerprint>:...`); the `qfg secret`
-commands write them. The SDK decrypts them on read with private keys it
-finds in an environment variable named after the keyset:
+key; the `qfg secret` commands write them. Two formats exist: qf1
+(`qf1:<KEYSET>:<fingerprint>:...`, X25519) and qf2
+(`qf2:<KEYSET>:<fingerprint>:...`, post-quantum: the X-Wing KEM, X25519 plus
+ML-KEM-768). The SDK reads both, and decrypts them on read with private keys
+it finds in an environment variable named after the keyset:
 
 ```bash
 export QUONFIG_KEYSET_PROD="qf1-priv-..."            # one key
-export QUONFIG_KEYSET_PROD="qf1-priv-...,qf1-priv-..." # during a rotation
+export QUONFIG_KEYSET_PROD="qf1-priv-...,qf2-priv-..." # during a rotation
 ```
 
 ```python
@@ -87,26 +89,40 @@ token = client.get_string("stripe.webhook.secret")
   variable named by the value it decrypts.
 - Entries are comma-separated; spaces, tabs, CR and LF around entries are
   ignored. One unparseable entry makes the whole keyset invalid.
-- A private key of a later format (`qf2-priv-...`, `qf10-priv-...`) is
+- One variable may hold `qf1-priv-` and `qf2-priv-` keys in any order. A
+  secret is decrypted only with a key of its own format.
+- A private key of a later format (`qf3-priv-...`, `qf10-priv-...`) is
   skipped with one warning that names only its position and version, so one
-  variable can hold a qf1 key and its successor. A keyset that holds only
-  later-format keys has no qf1 key, so its qf1 secrets fail `key_not_held`.
+  variable can hold today's keys and their successor.
+- Reading qf2 secrets needs the `cryptography` package built with ML-KEM-768
+  (version 50 or later; its published wheels have it, which is the SDK's
+  minimum anyway) and Python's `hashlib` SHA3-256/SHAKE256. The SDK checks
+  for these once per process. Where they are missing (for example
+  `cryptography` built against an older system OpenSSL) a qf2 secret fails
+  with `unsupported_runtime`, naming what is missing; qf1 secrets, including
+  ones on a keyset that also holds a `qf2-priv-` key, keep working.
+- Upgrade note: SDK 4.0 skipped a `qf2-priv-` entry with a warning. This
+  release parses it, so a malformed one (a truncated paste, say) now makes
+  the whole keyset invalid, failing its qf1 secrets too. Check that every
+  `qf2-priv-` entry is whole (`qf2-priv-` plus 43 characters) before
+  upgrading.
 - A missing keyset, an invalid one, or a key this runtime does not hold fails
   only the secrets that need it, as `QuonfigDecryptionError` (see the table
   above). The SDK still starts and serves every other key. The message
-  starts `qf1 <class>:` and names the keyset and fingerprints, never key
-  material or the value.
+  starts `qf1 <class>:` or `qf2 <class>:` and names the keyset and
+  fingerprints, never key material or the value.
 - In datadir mode `secrets/` is read last, so a secret replaces a document
   with the same key still in `configs/`.
 - Telemetry reports secrets with type `secret` and only a hash of the stored
   ciphertext.
 - `QuonfigDecryptionError.code` names the failure (`keyset_missing`,
-  `key_not_held`, ...) without parsing the message.
-- Older SDK releases do not read secrets: over the wire they return the raw
-  `qf1:...` string as the value, and in datadir mode they never open
-  `secrets/`, so a secret-only key is missing and a key still in `configs/`
-  is served from that old copy. Upgrade every backend that reads secrets
-  first.
+  `key_not_held`, `unsupported_runtime`, ...) without parsing the message.
+- Earlier releases that read qf1 (up to 4.0) fail a qf2 secret with
+  `unsupported_version`. Older SDK releases do not read secrets at all: over
+  the wire they return the raw `qf1:...` / `qf2:...` string as the value,
+  and in datadir mode they never open `secrets/`, so a secret-only key is
+  missing and a key still in `configs/` is served from that old copy.
+  Upgrade every backend that reads secrets first.
 
 ## Context
 

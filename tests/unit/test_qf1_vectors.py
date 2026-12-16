@@ -214,7 +214,7 @@ def test_future_entry_warning_is_once_per_parse(caplog: pytest.LogCaptureFixture
             assert qf1.decrypt(case["ciphertext"], env=case["env"]) == case["plaintext"]
     warnings = [r for r in caplog.records if r.name == "quonfig._qf1"]
     assert len(warnings) == 1
-    assert "entry 2 (qf2) is a later key format; skipped" in warnings[0].getMessage()
+    assert "entry 2 (qf3) is a later key format; skipped" in warnings[0].getMessage()
 
 
 # --------------------------------------------------------------------------
@@ -228,8 +228,9 @@ def test_negative_fails_with_exact_class(case: Dict[str, Any]) -> None:
         qf1.decrypt(case["ciphertext"], env=case["env"])
     err = info.value
     assert isinstance(err, qf1.Qf1Error)
-    assert err.code == case["expectedError"], str(err)
-    assert str(err).startswith(f"qf1 {case['expectedError']}: "), str(err)
+    expected = case["expectedError"]
+    assert err.code == expected, str(err)
+    assert str(err).startswith(f"qf1 {expected}: "), str(err)
 
 
 def test_must_reject_cases_present() -> None:

@@ -33,7 +33,9 @@ class ExpState:
         return self.passed or self.failed or self.skipped
 
 
-ALLOWED_EXPECTATION_KEYS = frozenset({"within_ms", "assert", "must_hold_for_ms", "after_ms"})
+ALLOWED_EXPECTATION_KEYS = frozenset(
+    {"within_ms", "assert", "must_hold_for_ms", "after_ms", "not_applicable"}
+)
 
 
 def step(s: ExpState, elapsed_ms: float, evaluate: EvalFn, skip_shape: bool = False) -> None:
@@ -90,3 +92,28 @@ def validate_expectations(run: Dict[str, Any], source: str) -> None:
                 f"{source}: test {run.get('name')!r} expectation[{i}] has unknown key(s) "
                 f"{', '.join(unknown)} (allowed: {', '.join(sorted(ALLOWED_EXPECTATION_KEYS))})"
             )
+        if "not_applicable" in exp:
+            _validate_not_applicable(
+                exp["not_applicable"], f"{source}: test {run.get('name')!r}", i
+            )
+
+
+# Timeline rule 5 (ITD v2026.12.14). The python runner holds a client object
+# from construction, so "no client object while init is pending" never happens
+# here and the expectation is always evaluated normally: the key is validated
+# and otherwise inert.
+NOT_APPLICABLE_WHEN = frozenset({"no_client_object_while_init_pending"})
+
+
+def _validate_not_applicable(na: Any, where: str, i: int) -> None:
+    problem = ""
+    if not isinstance(na, dict):
+        problem = "must be an object with 'when' and 'reason'"
+    elif sorted(set(na) - {"when", "reason"}):
+        problem = f"has unknown key(s) {', '.join(sorted(set(na) - {'when', 'reason'}))}"
+    elif na.get("when") not in NOT_APPLICABLE_WHEN:
+        problem = f"'when' must be one of {', '.join(sorted(NOT_APPLICABLE_WHEN))}"
+    elif not isinstance(na.get("reason"), str) or not na["reason"].strip():
+        problem = "needs a non-empty 'reason'"
+    if problem:
+        raise ValueError(f"{where} expectation[{i}] not_applicable {problem}")

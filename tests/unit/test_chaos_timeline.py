@@ -127,6 +127,45 @@ def test_known_expectation_keys_accepted() -> None:
     validate_expectations(run, "scenario.yaml")
 
 
+def test_not_applicable_key_accepted() -> None:
+    # ITD v2026.12.14: optional ``not_applicable`` on an expectation. The
+    # python runner always holds a client object, so the key is inert here
+    # (case 7 stays a real test); the loader only has to accept it.
+    run = {
+        "name": "r",
+        "expectations": [
+            {
+                "within_ms": 1000,
+                "assert": "x",
+                "not_applicable": {
+                    "when": "no_client_object_while_init_pending",
+                    "reason": "no client object",
+                },
+            },
+        ],
+    }
+    validate_expectations(run, "scenario.yaml")
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"when": "no_client_object_while_init_pending"},
+        {"when": "no_client_object_while_init_pending", "reason": "  "},
+        {"when": "something_else", "reason": "r"},
+        {"when": "no_client_object_while_init_pending", "reason": "r", "extra": 1},
+        "no_client_object_while_init_pending",
+    ],
+)
+def test_bad_not_applicable_rejected(bad: object) -> None:
+    run = {
+        "name": "r",
+        "expectations": [{"within_ms": 1000, "assert": "x", "not_applicable": bad}],
+    }
+    with pytest.raises(ValueError, match="not_applicable"):
+        validate_expectations(run, "scenario.yaml")
+
+
 def test_pinned_corpus_loads_with_strict_keys() -> None:
     from chaos import test_chaos, test_failover_chaos
 

@@ -52,11 +52,12 @@ class QuonfigEnvVarNotSetError(QuonfigError):
 class QuonfigDecryptionError(QuonfigError):
     """A secret could not be decrypted.
 
-    ``code`` says why without parsing the message: a qf1 error class
+    ``code`` says why without parsing the message: a qf1/qf2 error class
     (``malformed``, ``unsupported_version``, ``invalid_keyset_name``,
     ``keyset_missing``, ``keyset_invalid``, ``key_not_held``,
-    ``invalid_ephemeral_key``, ``decrypt_failed``), ``unsupported_runtime``
-    when this runtime's OpenSSL refuses X25519 (for example under FIPS).
+    ``invalid_ephemeral_key``, ``decrypt_failed``), or ``unsupported_runtime``
+    when this runtime cannot do the value's crypto: X25519 refused (for
+    example a FIPS OpenSSL), or for a qf2 value no ML-KEM-768 / SHA-3.
     ``None`` when not set.
     """
 
