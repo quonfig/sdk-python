@@ -222,25 +222,15 @@ def test_future_entry_warning_is_once_per_parse(caplog: pytest.LogCaptureFixture
 # --------------------------------------------------------------------------
 
 
-# qf1 negative ``version-qf2`` is "qf2" + the rest of a qf1 string. It
-# expects unsupported_version, which is what a qf1-ONLY reader gives. This SDK
-# reads qf2, so it dispatches the value to the qf2 path (qf2 spec 8), where the
-# 53-byte payload is below 1136 bytes: malformed, as the Go reference gives.
-# qf2 spec 16 item 7 leaves this case OPEN (rename it to version-qf3, or let
-# qf2-capable SDKs skip it). Until that is decided it asserts what a
-# qf2-capable reader does.
-QF2_CAPABLE_READER_EXPECTS = {"version-qf2": ("malformed", "qf2")}
-
-
 @pytest.mark.parametrize("case", NEGATIVE, ids=_ids(NEGATIVE))
 def test_negative_fails_with_exact_class(case: Dict[str, Any]) -> None:
     with pytest.raises(QuonfigDecryptionError) as info:
         qf1.decrypt(case["ciphertext"], env=case["env"])
     err = info.value
     assert isinstance(err, qf1.Qf1Error)
-    expected, prefix = QF2_CAPABLE_READER_EXPECTS.get(case["name"], (case["expectedError"], "qf1"))
+    expected = case["expectedError"]
     assert err.code == expected, str(err)
-    assert str(err).startswith(f"{prefix} {expected}: "), str(err)
+    assert str(err).startswith(f"qf1 {expected}: "), str(err)
 
 
 def test_must_reject_cases_present() -> None:

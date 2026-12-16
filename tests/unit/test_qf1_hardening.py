@@ -269,9 +269,7 @@ def test_other_aesgcm_errors_propagate(monkeypatch: pytest.MonkeyPatch, exc: Bas
 # --------------------------------------------------------------------------
 
 
-# version-qf2 is a qf2 value to this qf2-capable reader (see
-# test_qf1_vectors.QF2_CAPABLE_READER_EXPECTS), so it is left out here.
-CODE_CASES = [n for n in NEGATIVE if n["name"] != "version-qf2"][:5]
+CODE_CASES = NEGATIVE[:5]
 
 
 @pytest.mark.parametrize("case", CODE_CASES, ids=[n["name"] for n in CODE_CASES])

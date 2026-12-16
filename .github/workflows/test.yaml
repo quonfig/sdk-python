@@ -27,7 +27,7 @@ jobs:
           # Pinned to a tag (not main) so a typo in shared YAML can't
           # break every SDK's CI at once. Bump to a newer tag when
           # adopting new test cases. See integration-test-data/RELEASING.md.
-          ref: v2026.12.16.1
+          ref: v2026.12.16.3
 
       # The chaos and failover gates must run the same corpus tag as the
       # unit/contract tests (qfg-6vno.7).
@@ -76,20 +76,16 @@ jobs:
       # isn't regenerated here would leave these tests stale while CI stayed
       # green against the old copy. Regenerate from the pinned tag, re-run
       # ruff format (the generator emits unformatted code), and fail if
-      # anything differs from what is committed.
-      #
-      # tests/integration/test_secrets_qf2.py (the opt-in qf2 suite) is not
-      # covered by this check yet: the pinned tag's generator refuses
-      # --with=qf2 for python. integration-test-data PR #63 adds it; once a tag
-      # carries it, bump the pin and add --with=qf2 here (qfg-71so0.5).
+      # anything differs from what is committed. --with=qf2 also emits the
+      # opt-in qf2 suite (tests/integration/test_secrets_qf2.py).
       - name: Check generated integration tests are in sync
         if: matrix.python-version == '3.13'
         working-directory: sdk-python
         run: |
-          (cd ../integration-test-data/generators && npm ci && npm run generate -- --target=python)
+          (cd ../integration-test-data/generators && npm ci && npm run generate -- --target=python --with=qf2)
           poetry run ruff format tests/integration/
           git diff --exit-code tests/integration/ \
-            || { echo "::error::Generated integration tests are out of sync with integration-test-data. Run 'npm run generate -- --target=python' in integration-test-data/generators, run ruff format, and commit the result."; exit 1; }
+            || { echo "::error::Generated integration tests are out of sync with integration-test-data. Run 'npm run generate -- --target=python --with=qf2' in integration-test-data/generators, run ruff format, and commit the result."; exit 1; }
 
       # Every runner in this matrix can do X-Wing (cryptography from
       # poetry.lock). QUONFIG_REQUIRE_XWING makes
