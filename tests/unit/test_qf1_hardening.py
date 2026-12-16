@@ -178,7 +178,9 @@ def test_keyset_cache_is_bounded() -> None:
         ("qf01:QUONFIG_KEYSET:00000000:" + "A" * 64, "malformed"),
         ("qf:QUONFIG_KEYSET:00000000:" + "A" * 64, "malformed"),
         ("QF1:QUONFIG_KEYSET:00000000:" + "A" * 64, "malformed"),
-        ("qf2:anything", "unsupported_version"),
+        ("qf3:anything", "unsupported_version"),
+        # qf2 is read now: a "qf2:" value takes the qf2 parse (qf2 spec 3.5).
+        ("qf2:anything", "malformed"),
         ("qf10:QUONFIG_KEYSET:00000000:" + "A" * 64, "unsupported_version"),
         # Both the keyset name and the fingerprint are bad: 3.5 step 3 wins.
         ("qf1:HOME:XYZ:" + "A" * 64, "invalid_keyset_name"),
@@ -267,7 +269,12 @@ def test_other_aesgcm_errors_propagate(monkeypatch: pytest.MonkeyPatch, exc: Bas
 # --------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("case", NEGATIVE[:5], ids=[n["name"] for n in NEGATIVE[:5]])
+# version-qf2 is a qf2 value to this qf2-capable reader (see
+# test_qf1_vectors.QF2_CAPABLE_READER_EXPECTS), so it is left out here.
+CODE_CASES = [n for n in NEGATIVE if n["name"] != "version-qf2"][:5]
+
+
+@pytest.mark.parametrize("case", CODE_CASES, ids=[n["name"] for n in CODE_CASES])
 def test_code_is_on_the_public_exception_type(case: Dict[str, Any]) -> None:
     with pytest.raises(QuonfigDecryptionError) as info:
         qf1.decrypt(case["ciphertext"], env=case["env"])

@@ -117,7 +117,7 @@ class Resolver:
         """Resolve a Value object to a Python native type.
 
         ``config_type`` is the config's family. A ``secret`` (a document from
-        ``secrets/``, or a ``type: "secret"`` wire entry) is decrypted as qf1
+        ``secrets/``, or a ``type: "secret"`` wire entry) is decrypted as qf1 or qf2
         here, lazily, on every get; a keyset problem fails only this read
         (qf1 spec 8, 9.3).
 
@@ -169,14 +169,14 @@ class Resolver:
         return self._coerce(raw, vtype, config_key, stored_form=stored_form)
 
     def _resolve_secret(self, value: Value, config_key: str, stored_form: bool = False) -> Any:
-        """Decrypt one secret value (qf1 spec 8). A secret holds only string
+        """Decrypt one secret value (qf1 / qf2 spec 8). A secret holds only string
         rule values (spec 10.2); anything else fails closed rather than being
         served. The error is re-raised OUTSIDE the ``except`` with the config
         key added, so nothing is chained onto it."""
         failure: Optional[_qf1.Qf1Error] = None
         plaintext: Optional[str] = None
         if value.type != "string" or not isinstance(value.value, str):
-            failure = _qf1.Qf1Error("malformed", "a secret value must be a qf1 string")
+            failure = _qf1.Qf1Error("malformed", "a secret value must be a qf1 or qf2 string")
         else:
             try:
                 plaintext = _qf1.decrypt(value.value)
@@ -185,7 +185,8 @@ class Resolver:
         if failure is not None or plaintext is None:
             code = failure.code if failure is not None else "decrypt_failed"
             detail = failure.detail if failure is not None else "no value"
-            raise _qf1.Qf1Error(code, f"{detail} (config '{config_key}')")
+            version = failure.version if failure is not None else "qf1"
+            raise _qf1.Qf1Error(code, f"{detail} (config '{config_key}')", version)
         return self._coerce(plaintext, "string", config_key, stored_form=stored_form)
 
     def _resolve_provided(self, raw: Any) -> Any:

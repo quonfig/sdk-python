@@ -1,8 +1,16 @@
-"""qf1 secrets, read side (spec ``project/plans/secrets-qf1-spec.md``).
+"""qf1 and qf2 secrets, read side (specs ``project/plans/secrets-qf1-spec.md``
+and ``project/plans/secrets-qf2-spec.md``).
 
 ::
 
     qf1:<KEYSET>:<FINGERPRINT>:<base64url-no-pad(E || C || T)>
+    qf2:<KEYSET>:<FINGERPRINT>:<base64url-no-pad(CT || C || T)>
+
+qf2 is qf1 with the X25519 key agreement replaced by the X-Wing KEM
+(X25519 + ML-KEM-768; see ``_xwing``). Everything else is this module's
+shared machinery: the header grammar, strict base64url, the keyset env var
+(one parse, both formats), HKDF, the AAD rule, AES-256-GCM and the error
+classes. ``decrypt`` dispatches on the value's prefix (qf2 spec 8).
 
 X25519 (RFC 7748) and AES-256-GCM come from ``cryptography``. HKDF-SHA256
 (RFC 5869) is written out from HMAC so no library HKDF quirk can matter
@@ -11,7 +19,8 @@ fingerprint): the keyset name is the env var that holds the keys, and the
 fingerprint picks one of them. Keys are never tried one after another.
 
 Every failure raises :class:`Qf1Error`, a :class:`QuonfigDecryptionError`
-whose message starts ``qf1 <class>: `` (spec 9). Messages name keysets,
+whose message starts ``qf1 <class>: `` or, for a qf2 value, ``qf2 <class>: ``
+(spec 9). Messages name keysets,
 fingerprints and entry positions only, never key material, env values,
 plaintext or the payload. A failure is always raised OUTSIDE the ``except``
 block that saw the library error, so nothing secret rides along on
@@ -38,6 +47,7 @@ from cryptography.exceptions import InvalidTag, UnsupportedAlgorithm
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
+from . import _xwing
 from .exceptions import QuonfigDecryptionError
 
 # Spec 5.1.
@@ -49,6 +59,11 @@ PRIVATE_KEY_PREFIX = "qf1-priv-"
 _ENTRY_BODY_LEN = 43
 _BASE_POINT = bytes([9]) + bytes(31)
 
+# qf2 spec 5.1, 3.2, 6.1.
+QF2_HKDF_INFO = b"quonfig.com/qf2/X-Wing"
+QF2_MIN_PAYLOAD = _xwing.CIPHERTEXT_LENGTH + TAG_LENGTH  # 1136
+QF2_PRIVATE_KEY_PREFIX = "qf2-priv-"
+
 # Full-string patterns (spec 0): always used with ``fullmatch``.
 KEYSET_NAME_RE = re.compile(r"QUONFIG_KEYSET(?:_[A-Z0-9]+)*")
 _FINGERPRINT_RE = re.compile(r"[0-9a-f]{8}")
@@ -57,28 +72,32 @@ _BASE64URL_RE = re.compile(r"[A-Za-z0-9_-]+")
 _OTHER_VERSION_RE = re.compile(r"qf[1-9][0-9]*:")
 # Spec 6.2 step 2: ONLY these four; never the platform's general strip().
 _ENV_STRIP = " \t\r\n"
-# Spec 6.2 step 4 (decision 50): a private key entry of a LATER format
-# (qf2-priv-, qf10-priv-, ...) is skipped, not parsed and not an error. Always
-# used with ``fullmatch``. qf0, leading zeros, uppercase and public entries do
-# not match, so they still make the keyset keyset_invalid.
-_FUTURE_PRIVATE_ENTRY_RE = re.compile(r"(qf(?:[2-9]|[1-9][0-9]+))-priv-[A-Za-z0-9_-]+")
+# qf2 spec 6.2 step 4 (qf1 decision 50): a private key entry of a LATER format
+# (qf3-priv-, qf10-priv-, ...) is skipped, not parsed and not an error. qf2 is
+# no longer "later": it is read. Always used with ``fullmatch``. qf0, leading
+# zeros, uppercase and public entries do not match, so they still make the
+# keyset keyset_invalid.
+_FUTURE_PRIVATE_ENTRY_RE = re.compile(r"(qf(?:[3-9]|[1-9][0-9]+))-priv-[A-Za-z0-9_-]+")
 
 logger = logging.getLogger(__name__)
 
 
 class Qf1Error(QuonfigDecryptionError):
-    """A qf1 value could not be read. ``code`` is the spec 9.1 class."""
+    """A secret value could not be read. ``code`` is the spec 9.1 class;
+    ``version`` is the format whose path failed (``qf1`` or ``qf2``) and
+    starts the message."""
 
     code: str
 
-    def __init__(self, code: str, detail: str) -> None:
-        super().__init__(f"qf1 {code}: {detail}", code=code)
+    def __init__(self, code: str, detail: str, version: str = "qf1") -> None:
+        super().__init__(f"{version} {code}: {detail}", code=code)
         self.detail = detail
+        self.version = version
 
     def __reduce__(self) -> Tuple[Any, ...]:
-        # Rebuild from (code, detail), so pickle, copy and deepcopy work
-        # (multiprocessing, ProcessPoolExecutor, Celery with pickle).
-        return (type(self), (self.code, self.detail), self.__dict__)
+        # Rebuild from (code, detail, version), so pickle, copy and deepcopy
+        # work (multiprocessing, ProcessPoolExecutor, Celery with pickle).
+        return (type(self), (self.code, self.detail, self.version), self.__dict__)
 
 
 # --------------------------------------------------------------------------
@@ -118,17 +137,20 @@ class Derived:
     nonce: bytes
 
 
-def derive(shared: bytes, ephemeral: bytes, recipient_public: bytes) -> Derived:
-    """salt = E || pub_r (E as transmitted); K = OKM[0:32]; N = OKM[32:44]."""
+def derive(
+    shared: bytes, ephemeral: bytes, recipient_public: bytes, info: bytes = HKDF_INFO
+) -> Derived:
+    """salt = E || pub_r (qf1) or CT || pub (qf2), as transmitted;
+    K = OKM[0:32]; N = OKM[32:44]."""
     salt = ephemeral + recipient_public
     prk = hkdf_extract(salt, shared)
-    okm = hkdf_expand(prk, HKDF_INFO, OKM_LENGTH)
+    okm = hkdf_expand(prk, info, OKM_LENGTH)
     return Derived(salt=salt, prk=prk, okm=okm, key=okm[:32], nonce=okm[32:44])
 
 
-def aad(keyset: str, fingerprint_hex: str) -> bytes:
-    """Spec 5.4: ASCII ``qf1:<KEYSET>:<FINGERPRINT>:``."""
-    return f"qf1:{keyset}:{fingerprint_hex}:".encode("ascii")
+def aad(keyset: str, fingerprint_hex: str, version: str = "qf1") -> bytes:
+    """Spec 5.4: ASCII ``<version>:<KEYSET>:<FINGERPRINT>:``."""
+    return f"{version}:{keyset}:{fingerprint_hex}:".encode("ascii")
 
 
 # --------------------------------------------------------------------------
@@ -199,15 +221,22 @@ def _b64url_decode_strict(text: str) -> Optional[bytes]:
 # --------------------------------------------------------------------------
 
 
+def _parse_entry_body(entry: Any, prefix: str) -> Optional[bytes]:
+    """``prefix`` + 43 canonical base64url characters -> 32 bytes, or None."""
+    if isinstance(entry, str) and entry.startswith(prefix):
+        body = entry[len(prefix) :]
+        if len(body) == _ENTRY_BODY_LEN:
+            raw = _b64url_decode_strict(body)
+            if raw is not None and len(raw) == 32:
+                return raw
+    return None
+
+
 def parse_private_key_entry(entry: str) -> bytes:
     """``qf1-priv-`` + 43 canonical base64url characters (32 bytes, any value:
     keys are stored unclamped)."""
-    raw: Optional[bytes] = None
-    if isinstance(entry, str) and entry.startswith(PRIVATE_KEY_PREFIX):
-        body = entry[len(PRIVATE_KEY_PREFIX) :]
-        if len(body) == _ENTRY_BODY_LEN:
-            raw = _b64url_decode_strict(body)
-    if raw is None or len(raw) != 32:
+    raw = _parse_entry_body(entry, PRIVATE_KEY_PREFIX)
+    if raw is None:
         raise Qf1Error(
             "invalid_key_entry",
             f'private key entry is not "{PRIVATE_KEY_PREFIX}" followed by '
@@ -216,24 +245,83 @@ def parse_private_key_entry(entry: str) -> bytes:
     return raw
 
 
+def parse_qf2_private_key_entry(entry: str) -> bytes:
+    """qf2 spec 6.1: ``qf2-priv-`` + 43 canonical base64url characters, the
+    32-byte X-Wing seed (any 32 bytes are a valid seed). Checks form only, so
+    it runs on a runtime without X-Wing too."""
+    raw = _parse_entry_body(entry, QF2_PRIVATE_KEY_PREFIX)
+    if raw is None:
+        raise Qf1Error(
+            "invalid_key_entry",
+            f'private key entry is not "{QF2_PRIVATE_KEY_PREFIX}" followed by '
+            f"{_ENTRY_BODY_LEN} canonical base64url characters",
+            version="qf2",
+        )
+    return raw
+
+
 @dataclass(frozen=True)
 class HeldKey:
+    """One usable private key. For qf1 ``private`` is the X25519 scalar; for
+    qf2 it is the X-Wing seed, expanded once at parse time (qf2 spec 8) into
+    ``mlkem`` (the library key object) and ``x25519_private`` (``sk_X``).
+    ``public`` is the raw public key the fingerprint is taken over (32 bytes
+    for qf1, 1216 for qf2)."""
+
     private: bytes = field(repr=False)  # never in a repr, log or assertion diff
     public: bytes = b""
+    version: str = "qf1"
+    mlkem: Any = field(default=None, repr=False, compare=False)
+    x25519_private: bytes = field(default=b"", repr=False)
+
+    @property
+    def x25519_public(self) -> bytes:
+        """``pk_X``: the last 32 bytes of a qf2 public key."""
+        return self.public[-32:]
+
+
+def qf2_key_from_seed(seed: bytes) -> HeldKey:
+    """qf2 spec 5.2 key expansion: ``pub = pk_M || X25519(sk_X, 9)``. Needs
+    X-Wing (callers check :func:`_xwing.available` first)."""
+    expanded = _xwing.expand_seed(seed)
+    mlkem_key, pk_m = _xwing.mlkem_key(expanded)
+    sk_x = expanded[64:96]
+    return HeldKey(
+        private=seed,
+        public=pk_m + public_key(sk_x),
+        version="qf2",
+        mlkem=mlkem_key,
+        x25519_private=sk_x,
+    )
+
+
+def xwing_decapsulate(key: HeldKey, ct: bytes) -> Tuple[bytes, bytes, bytes]:
+    """qf2 spec 5.2 Decapsulate: ``(ss_M, ss_X, ss)``. ``ct_X`` is used as
+    transmitted and ``pk_X`` as derived from the seed. ``ss_X`` is 32 zero
+    bytes when X25519 refuses a small-order ``ct_X``; the caller checks it."""
+    ct_x = ct[_xwing.MLKEM_CIPHERTEXT_LENGTH : _xwing.CIPHERTEXT_LENGTH]
+    ss_m = _xwing.mlkem_decapsulate(key.mlkem, ct[: _xwing.MLKEM_CIPHERTEXT_LENGTH])
+    ss_x = x25519(key.x25519_private, ct_x)
+    return ss_m, ss_x, _xwing.combine(ss_m, ss_x, ct_x, key.x25519_public)
 
 
 def parse_keyset_env(keyset: str, value: Optional[str]) -> Dict[str, HeldKey]:
-    """Spec 6.2: the env var's value -> {fingerprint: key}.
+    """qf1 spec 6.2 with qf2 spec 6.2 step 4: the env var's value ->
+    {fingerprint: key}, keys of both formats in one map.
 
-    Future-version private entries (``qf2-priv-...``; step 4) are skipped with
-    one warning. A keyset that holds only such entries returns an empty map,
-    so a qf1 value on it fails ``key_not_held``."""
+    Later-format private entries (``qf3-priv-...``) are skipped with one
+    warning. On a runtime without X-Wing a ``qf2-priv-`` entry is checked for
+    form only and kept "held, not usable": it is left out of the map and of
+    the collision check, with no warning (the first qf2 value says what is
+    missing). A keyset that holds only skipped entries returns an empty map,
+    so a value on it fails ``key_not_held``."""
     if value is None:
         raise Qf1Error("keyset_missing", f"this runtime has no {_name(keyset)}")
     pieces = [p.strip(_ENV_STRIP) for p in value.split(",")]
     entries = [p for p in pieces if p]
     if not entries:
         raise Qf1Error("keyset_missing", f"{_name(keyset)} is set but holds no keys")
+    xwing = _xwing.available()
     held: Dict[str, HeldKey] = {}
     skipped: List[str] = []
     for position, entry in enumerate(entries, start=1):
@@ -242,26 +330,33 @@ def parse_keyset_env(keyset: str, value: Optional[str]) -> Dict[str, HeldKey]:
             # Position and version prefix only: never any part of the body.
             skipped.append(f"entry {position} ({future.group(1)})")
             continue
-        bad = False
-        try:
-            private = parse_private_key_entry(entry)
-        except Qf1Error:
-            bad = True
-        if bad:
-            # Raised outside the except: nothing chained.
-            raise Qf1Error(
-                "keyset_invalid", f"{_name(keyset)} entry {position} is not a qf1 private key"
-            )
-        public = public_key(private)
-        fp = fingerprint(public)
+        key: Optional[HeldKey] = None
+        if entry.startswith(QF2_PRIVATE_KEY_PREFIX):
+            seed = _parse_entry_body(entry, QF2_PRIVATE_KEY_PREFIX)
+            if seed is None:
+                raise Qf1Error(
+                    "keyset_invalid", f"{_name(keyset)} entry {position} is not a qf2 private key"
+                )
+            if not xwing:
+                continue  # held, not usable (qf2 spec 6.2)
+            key = qf2_key_from_seed(seed)
+        else:
+            private = _parse_entry_body(entry, PRIVATE_KEY_PREFIX)
+            if private is None:
+                raise Qf1Error(
+                    "keyset_invalid", f"{_name(keyset)} entry {position} is not a qf1 private key"
+                )
+            key = HeldKey(private=private, public=public_key(private))
+        fp = fingerprint(key.public)
         existing = held.get(fp)
         if existing is not None:
-            if existing.public == public:
+            if existing.version == key.version and existing.public == key.public:
                 continue  # one key written twice, or clamp-equivalent bytes
+            # Includes a qf1 and a qf2 key sharing a fingerprint (qf2 spec 4).
             raise Qf1Error(
                 "keyset_invalid", f"{_name(keyset)} holds two different keys with fingerprint {fp}"
             )
-        held[fp] = HeldKey(private=private, public=public)
+        held[fp] = key
     if skipped:
         # One warning per parse; the parsed keyset is cached per env value,
         # so a steady env warns once, not once per read.
@@ -328,9 +423,12 @@ def _held_keys(keyset: str, env: Mapping[str, str]) -> Dict[str, HeldKey]:
 class Parsed:
     keyset: str
     fingerprint: str
+    # qf1: E, the 32-byte ephemeral public key. qf2: CT, the 1120-byte X-Wing
+    # ciphertext (ct_M || ct_X). Either way: what HKDF's salt starts with.
     ephemeral: bytes
     ciphertext_and_tag: bytes
     aad: bytes
+    version: str = "qf1"
 
 
 def _name(keyset: str) -> str:
@@ -340,12 +438,16 @@ def _name(keyset: str) -> str:
 
 
 def parse(value: str) -> Parsed:
-    """Spec 3.5, in order; the first failing step decides the class. A
-    small-order E is not rejected here: decrypt checks S instead (spec 8)."""
+    """qf1 spec 3.5 / qf2 spec 3.5, in order; the first failing step decides
+    the class. A value starting ``qf2:`` takes the qf2 rules; anything else
+    the qf1 rules, exactly as before qf2 (so ``qf3:`` is unsupported_version
+    and ``QF2:`` malformed). A small-order E / ct_X is not rejected here:
+    decrypt checks the X25519 result instead (spec 8)."""
     if not isinstance(value, str):
         raise Qf1Error("malformed", "secret value is not a string")
+    version = "qf2" if value.startswith("qf2:") else "qf1"
     # 1. version
-    if not value.startswith("qf1:"):
+    if version == "qf1" and not value.startswith("qf1:"):
         if _OTHER_VERSION_RE.match(value):
             raise Qf1Error(
                 "unsupported_version", "value uses a newer qf format than this SDK reads"
@@ -354,7 +456,9 @@ def parse(value: str) -> Parsed:
     # 2. exactly four fields; str.split keeps empty and trailing fields
     fields = value.split(":")
     if len(fields) != 4:
-        raise Qf1Error("malformed", f"value has {len(fields)} colon-separated fields, expected 4")
+        raise Qf1Error(
+            "malformed", f"value has {len(fields)} colon-separated fields, expected 4", version
+        )
     _version, keyset, fp, payload_text = fields
     # 3. keyset name, before any env lookup
     if not KEYSET_NAME_RE.fullmatch(keyset):
@@ -364,41 +468,57 @@ def parse(value: str) -> Parsed:
             # a plaintext) would otherwise land in errors and logs.
             f"the keyset field ({len(keyset)} characters) is not a valid keyset name "
             "(^QUONFIG_KEYSET(_[A-Z0-9]+)*$)",
+            version,
         )
     # 4. fingerprint
     if not _FINGERPRINT_RE.fullmatch(fp):
-        raise Qf1Error("malformed", "fingerprint is not 8 lowercase hex characters")
+        raise Qf1Error("malformed", "fingerprint is not 8 lowercase hex characters", version)
     # 5. payload
     payload = _b64url_decode_strict(payload_text)
     if payload is None:
-        raise Qf1Error("malformed", "payload is not canonical unpadded base64url")
-    if len(payload) < MIN_PAYLOAD:
+        raise Qf1Error("malformed", "payload is not canonical unpadded base64url", version)
+    minimum = QF2_MIN_PAYLOAD if version == "qf2" else MIN_PAYLOAD
+    if len(payload) < minimum:
         raise Qf1Error(
-            "malformed", f"payload is {len(payload)} bytes, at least {MIN_PAYLOAD} needed"
+            "malformed", f"payload is {len(payload)} bytes, at least {minimum} needed", version
         )
-    # 6. top bit of E
-    ephemeral = payload[:32]
-    if ephemeral[31] & 0x80:
-        raise Qf1Error("malformed", "ephemeral public key has its top bit set")
+    # 6. top bit of E (qf1) / of ct_X, payload byte 1119 (qf2)
+    head = _xwing.CIPHERTEXT_LENGTH if version == "qf2" else 32
+    if payload[head - 1] & 0x80:
+        what = "X-Wing ciphertext's X25519 part" if version == "qf2" else "ephemeral public key"
+        raise Qf1Error("malformed", f"{what} has its top bit set", version)
     # 7.
     return Parsed(
         keyset=keyset,
         fingerprint=fp,
-        ephemeral=ephemeral,
-        ciphertext_and_tag=payload[32:],
-        aad=aad(keyset, fp),
+        ephemeral=payload[:head],
+        ciphertext_and_tag=payload[head:],
+        aad=aad(keyset, fp, version),
+        version=version,
     )
 
 
 # --------------------------------------------------------------------------
-# Decrypt (spec 8)
+# Decrypt (qf1 spec 8, qf2 spec 8)
 # --------------------------------------------------------------------------
 
 
 def decrypt(value: str, env: Optional[Mapping[str, str]] = None) -> str:
-    """Decrypt one stored qf1 value. ``env`` defaults to ``os.environ``; only
-    the variable named by the value's keyset is read."""
+    """Decrypt one stored qf1 or qf2 value. ``env`` defaults to
+    ``os.environ``; only the variable named by the value's keyset is read.
+    Lookup is by keyset, format and fingerprint: a key of the other format
+    is never tried."""
     parsed = parse(value)
+    version = parsed.version
+    where = f"{_name(parsed.keyset)} fingerprint {parsed.fingerprint}"
+    if version == "qf2" and not _xwing.available():
+        # qf2 spec 8 step 2: before any env var is read.
+        raise Qf1Error(
+            "unsupported_runtime",
+            f"value is encrypted to {where} with a post-quantum key; this needs "
+            f"{_xwing.REQUIREMENT} ({_xwing.unavailable_reason()})",
+            version,
+        )
     lookup_error: Optional[Qf1Error] = None
     held: Dict[str, HeldKey] = {}
     try:
@@ -409,41 +529,44 @@ def decrypt(value: str, env: Optional[Mapping[str, str]] = None) -> str:
         # Name the value's keyset and fingerprint too (spec 9.2), raised
         # outside the except so nothing is chained.
         raise Qf1Error(
-            lookup_error.code,
-            f"value is encrypted to {_name(parsed.keyset)} fingerprint {parsed.fingerprint}; "
-            f"{lookup_error.detail}",
+            lookup_error.code, f"value is encrypted to {where}; {lookup_error.detail}", version
         )
     key = held.get(parsed.fingerprint)
-    if key is None:
-        held_list = ", ".join(sorted(held))
+    if key is None or key.version != version:
+        held_list = ", ".join(f"{fp} ({k.version})" for fp, k in sorted(held.items()))
         raise Qf1Error(
             "key_not_held",
-            f"value is encrypted to {_name(parsed.keyset)} fingerprint {parsed.fingerprint}; "
-            f"this runtime holds {_name(parsed.keyset)} fingerprints [{held_list}]",
+            f"value is encrypted to {where}; this runtime holds "
+            f"{_name(parsed.keyset)} fingerprints [{held_list}]",
+            version,
         )
-    shared = x25519(key.private, parsed.ephemeral)
-    if not any(shared):
+    if version == "qf2":
+        ss_m, ss_x, shared = xwing_decapsulate(key, parsed.ephemeral)
+        check = ss_x
+        info = QF2_HKDF_INFO
+    else:
+        shared = x25519(key.private, parsed.ephemeral)
+        check = shared
+        info = HKDF_INFO
+    if not any(check):
         raise Qf1Error(
             "invalid_ephemeral_key",
             "the ephemeral public key gives an all-zero shared secret",
+            version,
         )
-    d = derive(shared, parsed.ephemeral, key.public)
+    d = derive(shared, parsed.ephemeral, key.public, info)
     plaintext_bytes: Optional[bytes] = None
     try:
         plaintext_bytes = AESGCM(d.key).decrypt(d.nonce, parsed.ciphertext_and_tag, parsed.aad)
     except InvalidTag:
         pass
     if plaintext_bytes is None:
-        raise Qf1Error(
-            "decrypt_failed",
-            f"authentication failed for a value on {_name(parsed.keyset)} "
-            f"fingerprint {parsed.fingerprint}",
-        )
+        raise Qf1Error("decrypt_failed", f"authentication failed for a value on {where}", version)
     text: Optional[str] = None
     try:
         text = plaintext_bytes.decode("utf-8")  # strict: no replacement, BOM kept
     except UnicodeDecodeError:
         pass
     if text is None:
-        raise Qf1Error("decrypt_failed", "the decrypted value is not valid UTF-8")
+        raise Qf1Error("decrypt_failed", "the decrypted value is not valid UTF-8", version)
     return text

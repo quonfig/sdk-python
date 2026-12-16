@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+### Added
+
+- **Reads qf2 secrets** (post-quantum: the X-Wing KEM, X25519 plus
+  ML-KEM-768; spec `project/plans/secrets-qf2-spec.md`), beside qf1. A
+  `qf2:` value is decrypted with a `qf2-priv-` key from the same keyset env
+  var that holds the `qf1-priv-` keys; lookup is by keyset, format and
+  fingerprint, so a key of the other format is never tried. qf1 behaviour is
+  unchanged. No new dependency and no raised floor: ML-KEM-768 comes from
+  `cryptography` (50 or later, already the minimum). Whether this runtime can
+  do X-Wing is probed once per process; where it cannot (a `cryptography`
+  built against an OpenSSL without ML-KEM, say) each qf2 value fails
+  `QuonfigDecryptionError` with code `unsupported_runtime`, naming what is
+  missing, and qf1 values keep working. (qfg-71so0.5)
+
+### Changed
+
+- **A `qf2-priv-` entry in a keyset env var is now read, not skipped.** 4.0
+  skipped it with a warning as a later format; now it is parsed, so a
+  malformed one (a truncated paste) makes the whole keyset `keyset_invalid`,
+  failing its qf1 secrets too. Check every `qf2-priv-` entry is whole
+  (`qf2-priv-` plus 43 characters) before upgrading. `qf3-priv-` and later
+  are still skipped with the warning. A keyset holding a qf1 and a qf2 key
+  with the same fingerprint is `keyset_invalid`. (qfg-71so0.5)
+- `key_not_held` messages mark each held fingerprint with its format, e.g.
+  `[b3f48931 (qf1), b0e76c9b (qf2)]`. (qfg-71so0.5)
+
 ## 4.0.0 - 2026-12-14
 
 Major release: removes the old `decryptWith` secrets format.
