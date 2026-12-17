@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 4.1.0 - 2026-12-17
+
 ### Added
 
 - **Reads qf2 secrets** (post-quantum: the X-Wing KEM, X25519 plus
